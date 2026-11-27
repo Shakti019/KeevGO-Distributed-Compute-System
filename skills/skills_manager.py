@@ -38,6 +38,7 @@ class SkillsManager:
         self._generate_file_project_skills()
         self._generate_network_web_skills()
         self._generate_shell_process_skills()
+        self._generate_ai_compute_skills()
 
     def list_skills(self, category=None):
         """Return list of all registered skill definitions."""
@@ -202,5 +203,18 @@ class SkillsManager:
             ))
 
         for sid, sname, sdesc, saction, sargs in shell_actions:
+            if sid not in self.skills:
+                self.skills[sid] = {"id": sid, "name": sname, "description": sdesc, "category": cat, "action": saction, "arguments": sargs}
+
+    def _generate_ai_compute_skills(self):
+        cat = "AI & Swarm Model Compute"
+        ai_actions = [
+            ("llm.infer", "Execute Distributed LLM Prompt", "Send prompt to target node for local LLM inference", "llm.infer", {"prompt": "Write a Python script to sort a list.", "model": "Qwen 2.5 Coder", "max_tokens": 512}),
+            ("ai.system_status", "Check Hardware & VRAM Status", "Query node for GPU, VRAM, and RAM availability for AI workloads", "python.exec", {"code": "import platform, psutil; print(f'CPU: {psutil.cpu_count(logical=False)} physical cores | RAM: {round(psutil.virtual_memory().total/(1024**3), 1)} GB | OS: {platform.system()}')"}),
+            ("ai.model_check", "Check Local Model Weights", "Check whether local GGUF weights or Ollama are available on the node", "python.exec", {"code": "import os; print('Checking local weights...'); print('GGUF files:', [f for f in os.listdir('.') if f.endswith('.gguf')])"}),
+            ("ai.fine_tune_plan", "Generate Fine-Tuning Job Blueprint", "Generate LoRA/QLoRA fine-tuning configuration recipe", "python.exec", {"code": "import json; print(json.dumps({'base_model': 'qwen2.5-coder-1.5b', 'lora_r': 16, 'lora_alpha': 32, 'epochs': 3}, indent=2))"}),
+        ]
+
+        for sid, sname, sdesc, saction, sargs in ai_actions:
             if sid not in self.skills:
                 self.skills[sid] = {"id": sid, "name": sname, "description": sdesc, "category": cat, "action": saction, "arguments": sargs}

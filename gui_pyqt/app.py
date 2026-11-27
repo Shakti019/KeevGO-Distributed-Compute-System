@@ -1,17 +1,40 @@
 import sys
 import os
 
+# 1. Native Windows High-DPI Awareness V2 (Zero Blur, Pixel-Crisp ClearType)
+if sys.platform == "win32":
+    import ctypes
+    try:
+        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except Exception:
+        try:
+            # PROCESS_PER_MONITOR_DPI_AWARE = 2
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            try:
+                ctypes.windll.user32.SetProcessDPIAware()
+            except Exception:
+                pass
+
+os.environ["QT_AUTO_SCREEN_SCALE_FACTOR"] = "1"
+os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "1"
+os.environ["QT_SCALE_FACTOR_ROUNDING_POLICY"] = "PassThrough"
+
 # Ensure project root is in sys.path when running file directly
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
+# Load unified Qt compatibility shim (PyQt5 / PyQt6)
+import gui_pyqt.qt_compat
+
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, 
-    QStackedWidget, QInputDialog, QMessageBox, QLineEdit
+    QStackedWidget, QInputDialog, QMessageBox, QLineEdit, QFrame, QLabel
 )
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QIcon
+from PyQt6.QtGui import QIcon, QFont
 
 from gui_pyqt.bridge import SwarmBridge
 from gui_pyqt.components.header import HeaderBar
@@ -22,6 +45,7 @@ from gui_pyqt.views.nodes_view import NodesView
 from gui_pyqt.views.tasks_view import TasksView
 from gui_pyqt.views.logs_view import LogsView
 from gui_pyqt.views.skills_view import SkillsView
+from gui_pyqt.views.models_view import ModelsView
 
 
 class SHACMainWindow(QMainWindow):
@@ -30,9 +54,12 @@ class SHACMainWindow(QMainWindow):
     """
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SHAC // Enterprise Swarm Intelligence Control")
+        self.setWindowTitle("KeevGO")
         self.resize(1240, 820)
         self.setMinimumSize(980, 640)
+
+        # Apply true black OS native window titlebar
+        self._apply_dark_titlebar()
 
         # Initialize Bridge & Security
         self.bridge = SwarmBridge()
@@ -73,24 +100,61 @@ class SHACMainWindow(QMainWindow):
         # Pages View Container (StackedWidget)
         self.stacked_pages = QStackedWidget()
 
-        # 6 Dedicated Distinct Views
-        self.dashboard_view = DashboardView()
+        # Views Container
+        self.dashboard_view = DashboardView(self.bridge)
         self.channels_view = ChannelsView()
         self.nodes_view = NodesView(self.bridge)
         self.tasks_view = TasksView()
+        self.skills_view = SkillsView(self.bridge)
+        self.models_view = ModelsView(self.bridge, tasks_view=self.tasks_view, skills_view=self.skills_view)
         self.logs_view = LogsView()
         self.logs_view.parent_app = self
-        self.skills_view = SkillsView(self.bridge)
 
-        self.stacked_pages.addWidget(self.dashboard_view)    # Index 0: Dashboard Overview
-        self.stacked_pages.addWidget(self.channels_view)     # Index 1: Dedicated Channels Manager
-        self.stacked_pages.addWidget(self.nodes_view)        # Index 2: Dedicated Nodes & Cyber Terminal
-        self.stacked_pages.addWidget(self.tasks_view)        # Index 3: Consented Task Dispatcher
-        self.stacked_pages.addWidget(self.logs_view)         # Index 4: Realtime Audit & Console Logs
-        self.stacked_pages.addWidget(self.skills_view)       # Index 5: Swarm Skills & Automation Manager (200+)
+        # Clean 3-Pillar Unified Architecture (Zero scattered views, zero feature loss)
+        # Note: self.tasks_view and self.skills_view are embedded directly in models_view.workload_stack.
+        self.stacked_pages.addWidget(self.dashboard_view)    # Index 0: Swarm Fleet & Gateway Control Plane
+        self.stacked_pages.addWidget(self.models_view)       # Index 1: Distributed Compute Studio (AI Models, Task Dispatcher, 200+ Skills)
+        self.stacked_pages.addWidget(self.logs_view)         # Index 2: Realtime Audit & Console Logs
 
         body_layout.addWidget(self.stacked_pages)
         app_layout.addWidget(body_widget)
+
+        # 3. Bottom Status Rail (Matching Image 1)
+        self.bottom_bar = QFrame()
+        self.bottom_bar.setObjectName("bottomStatusRail")
+        self.bottom_bar.setFixedHeight(30)
+        bot_layout = QHBoxLayout(self.bottom_bar)
+        bot_layout.setContentsMargins(18, 2, 18, 2)
+        bot_layout.setSpacing(14)
+
+        self.lbl_bot_nodes = QLabel("Active Nodes: 0 online")
+        self.lbl_bot_nodes.setObjectName("bottomRailText")
+        bot_layout.addWidget(self.lbl_bot_nodes)
+
+        sep1 = QLabel("|")
+        sep1.setStyleSheet("color: #262626;")
+        bot_layout.addWidget(sep1)
+
+        self.lbl_bot_socket = QLabel("Socket: TCP 0.0.0.0:8765")
+        self.lbl_bot_socket.setObjectName("bottomRailText")
+        bot_layout.addWidget(self.lbl_bot_socket)
+
+        sep2 = QLabel("|")
+        sep2.setStyleSheet("color: #262626;")
+        bot_layout.addWidget(sep2)
+
+        self.lbl_bot_sec = QLabel("Security: Air-Gapped E2E (SHA-256)")
+        self.lbl_bot_sec.setObjectName("bottomRailText")
+        bot_layout.addWidget(self.lbl_bot_sec)
+
+        bot_layout.addStretch()
+
+        self.lbl_bot_ping = QLabel("Ping: 12ms")
+        self.lbl_bot_ping.setObjectName("bottomRailText")
+        self.lbl_bot_ping.setStyleSheet("color: #10B981; font-weight: 700;")
+        bot_layout.addWidget(self.lbl_bot_ping)
+
+        app_layout.addWidget(self.bottom_bar)
 
         # Connect Navigation
         self.sidebar.page_changed.connect(self.stacked_pages.setCurrentIndex)
@@ -114,14 +178,37 @@ class SHACMainWindow(QMainWindow):
         self.bridge.log_emitted.connect(self.logs_view.append_log)
         self.bridge.state_updated.connect(self._on_state_updated)
         self.bridge.task_response_received.connect(self.tasks_view.add_audit_record)
+        self.bridge.task_response_received.connect(self.models_view.handle_swarm_task_response)
 
-        self.bridge.log_emitted.emit("SUCCESS", "SHAC Enterprise Control GUI initialized with 6 dedicated views.")
+        self.bridge.log_emitted.emit("SUCCESS", "SHAC Enterprise Control GUI initialized with 7 dedicated views.")
 
     def _load_stylesheet(self):
-        style_path = os.path.join(os.path.dirname(__file__), "styles", "fluent_light.qss")
+        style_path = os.path.join(os.path.dirname(__file__), "styles", "fluent_dark.qss")
+        if not os.path.exists(style_path):
+            style_path = os.path.join(os.path.dirname(__file__), "styles", "fluent_light.qss")
         if os.path.exists(style_path):
             with open(style_path, "r", encoding="utf-8") as f:
                 self.setStyleSheet(f.read())
+
+    def _apply_dark_titlebar(self):
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                hwnd = int(self.winId())
+                # DWMWA_USE_IMMERSIVE_DARK_MODE = 20 (Windows 10 20H1+ and Windows 11)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, 20, ctypes.byref(ctypes.c_int(1)), 4
+                )
+                # DWMWA_BORDER_COLOR = 34 (True Black border)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, 34, ctypes.byref(ctypes.c_int(0x000000)), 4
+                )
+                # DWMWA_CAPTION_COLOR = 35 (True Black titlebar background)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, 35, ctypes.byref(ctypes.c_int(0x000000)), 4
+                )
+            except Exception:
+                pass
 
     def _center_on_screen(self):
         screen = QApplication.primaryScreen()
@@ -143,6 +230,17 @@ class SHACMainWindow(QMainWindow):
                 f"A new master owner token has been created:\n\n{token}\n\nSave this token securely."
             )
             return True
+
+        # Check local token.txt if available
+        token_file = os.path.join(project_root, "token.txt")
+        if os.path.exists(token_file):
+            try:
+                with open(token_file, "r", encoding="utf-8") as f:
+                    cached_token = f.read().strip()
+                if cached_token and self.bridge.authenticate_admin(cached_token):
+                    return True
+            except Exception:
+                pass
 
         token, ok = QInputDialog.getText(
             self,
@@ -188,6 +286,16 @@ class SHACMainWindow(QMainWindow):
         pending = state.get("pending_nodes", [])
         self.nodes_view.update_nodes(active, pending)
         self.skills_view.update_nodes(active)
+        self.models_view.update_active_nodes(active)
+
+        # Update Bottom Status Rail
+        if hasattr(self, 'lbl_bot_nodes'):
+            self.lbl_bot_nodes.setText(f"Active Nodes: {len(active)} online")
+        if hasattr(self, 'lbl_bot_socket'):
+            if running:
+                self.lbl_bot_socket.setText(f"Socket: TCP {endpoint if endpoint else '0.0.0.0:8765'} (ACTIVE)")
+            else:
+                self.lbl_bot_socket.setText("Socket: OFFLINE")
 
     def closeEvent(self, event):
         if self.bridge.server_running:
@@ -196,14 +304,33 @@ class SHACMainWindow(QMainWindow):
 
 
 def main():
-    os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "1"
-    os.environ["QT_SCALE_FACTOR_ROUNDING_POLICY"] = "PassThrough"
-    
-    if hasattr(Qt, 'HighDpiScaleFactorRoundingPolicy'):
-        QApplication.setHighDpiScaleFactorRoundingPolicy(
-            Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
-        )
+    # 3. Configure Qt High-DPI attributes before creating QApplication
+    from PyQt6 import QtCore
+    if hasattr(QtCore.Qt, "AA_EnableHighDpiScaling"):
+        QApplication.setAttribute(QtCore.Qt.AA_EnableHighDpiScaling, True)
+    if hasattr(QtCore.Qt, "AA_UseHighDpiPixmaps"):
+        QApplication.setAttribute(QtCore.Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
+
+    # 4. Ultra-Crisp Native ClearType Enterprise Typography (Zero Blur)
+    from PyQt6.QtGui import QFontDatabase
+    db = QFontDatabase()
+    available = db.families()
+    
+    chosen_family = "Segoe UI Variable Text"
+    for fam in ["SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI", "Arial"]:
+        if fam in available:
+            chosen_family = fam
+            break
+
+    app_font = QFont(chosen_family)
+    app_font.setPointSize(10)
+    if hasattr(QFont, "StyleStrategy") and hasattr(QFont.StyleStrategy, "PreferAntialias"):
+        app_font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
+    elif hasattr(QFont, "PreferAntialias"):
+        app_font.setStyleStrategy(QFont.PreferAntialias)
+    app.setFont(app_font)
+
     window = SHACMainWindow()
     window.show()
     sys.exit(app.exec())

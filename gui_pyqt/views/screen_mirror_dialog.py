@@ -33,7 +33,7 @@ class ScreenMirrorWindow(QDialog):
             }
             QLabel {
                 color: #00F0FF;
-                font-family: 'Consolas', 'Segoe UI', monospace;
+                font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
                 font-weight: bold;
                 font-size: 13px;
             }
@@ -86,7 +86,7 @@ class ScreenMirrorWindow(QDialog):
         header = QHBoxLayout()
         header.setSpacing(10)
 
-        self.lbl_title = QLabel(f"📺 LIVE REALTIME SCREEN MIRROR // Node {node_id} ({address})")
+        self.lbl_title = QLabel(f"LIVE SCREEN MIRROR // Node {node_id} ({address})")
         header.addWidget(self.lbl_title)
 
         header.addStretch()
@@ -99,7 +99,7 @@ class ScreenMirrorWindow(QDialog):
         self.fps_combo.currentIndexChanged.connect(self._update_timer_interval)
         header.addWidget(self.fps_combo)
 
-        self.btn_toggle = QPushButton("▶ Start Screen Mirroring")
+        self.btn_toggle = QPushButton("Start Screen Mirroring")
         self.btn_toggle.setObjectName("btnStart")
         self.btn_toggle.clicked.connect(self._toggle_mirroring)
         header.addWidget(self.btn_toggle)
@@ -114,7 +114,7 @@ class ScreenMirrorWindow(QDialog):
 
         self.image_label = QLabel()
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.image_label.setText("Click '▶ Start Screen Mirroring' for live single-consent visual stream...")
+        self.image_label.setText("Click 'Start Screen Mirroring' for live single-consent visual stream...")
         self.image_label.setStyleSheet("font-size: 14px; color: #94A3B8;")
         canvas_layout.addWidget(self.image_label)
 
@@ -138,7 +138,7 @@ class ScreenMirrorWindow(QDialog):
     def _toggle_mirroring(self):
         if not self.is_mirroring:
             self.is_mirroring = True
-            self.btn_toggle.setText("⏹ Stop Mirroring")
+            self.btn_toggle.setText("Stop Mirroring")
             self.btn_toggle.setObjectName("btnStop")
             self.btn_toggle.style().unpolish(self.btn_toggle)
             self.btn_toggle.style().polish(self.btn_toggle)
@@ -147,7 +147,7 @@ class ScreenMirrorWindow(QDialog):
             self._request_frame()
         else:
             self.is_mirroring = False
-            self.btn_toggle.setText("▶ Start Screen Mirroring")
+            self.btn_toggle.setText("Start Screen Mirroring")
             self.btn_toggle.setObjectName("btnStart")
             self.btn_toggle.style().unpolish(self.btn_toggle)
             self.btn_toggle.style().polish(self.btn_toggle)

@@ -40,7 +40,7 @@ class LogsView(QWidget):
         # Log Text Display Pane
         self.log_edit = QPlainTextEdit()
         self.log_edit.setReadOnly(True)
-        self.log_edit.setStyleSheet("font-family: 'Segoe UI Mono', 'Consolas', monospace; font-size: 12px; background-color: #0F172A; color: #F8FAFC;")
+        self.log_edit.setStyleSheet("font-family: 'Cascadia Code', Consolas; font-size: 12px; background-color: #000000; color: #00FF9D; border: 1px solid #222222; border-radius: 4px; padding: 8px;")
         layout.addWidget(self.log_edit)
 
         # Chat Broadcast Input Bar

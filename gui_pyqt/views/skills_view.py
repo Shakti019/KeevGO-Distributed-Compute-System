@@ -114,7 +114,7 @@ class SkillsView(QWidget):
         right_layout.addWidget(QLabel("Skill Arguments (JSON):"))
         self.args_edit = QPlainTextEdit()
         self.args_edit.setFixedHeight(110)
-        self.args_edit.setStyleSheet("font-family: 'Consolas', 'Courier New', monospace; font-size: 12px;")
+        self.args_edit.setStyleSheet("font-family: 'Cascadia Code', Consolas; font-size: 12px;")
         right_layout.addWidget(self.args_edit)
 
         # Run Button
@@ -129,7 +129,7 @@ class SkillsView(QWidget):
         right_layout.addWidget(QLabel("Real-Time Execution Response (Stdout / Stderr):"))
         self.output_box = QPlainTextEdit()
         self.output_box.setReadOnly(True)
-        self.output_box.setStyleSheet("font-family: 'Consolas', 'Courier New', monospace; font-size: 12px; background-color: #050810; color: #00FF9D; padding: 8px;")
+        self.output_box.setStyleSheet("font-family: 'Cascadia Code', Consolas; font-size: 12px; background-color: #050810; color: #00FF9D; padding: 8px;")
         right_layout.addWidget(self.output_box)
 
         splitter.addWidget(right_card)

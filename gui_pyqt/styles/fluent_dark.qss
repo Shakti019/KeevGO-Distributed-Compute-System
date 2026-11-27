@@ -1,0 +1,404 @@
+/* KeevGO Enterprise Swarm Console Theme - Pure Seamless Dark Edition
+   Pure Pitch Black (#000000) Base Merged with Page
+   Zero External Borders, Zero Drop Shadows, Completely Flat & Clean Modern UI
+*/
+
+/* Base Canvas & Global Defaults */
+QWidget {
+    background-color: #000000;
+    color: #FFFFFF;
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-size: 13px;
+    outline: none;
+    border: none;
+}
+
+#mainCanvas {
+    background-color: #000000;
+    border: none;
+}
+
+/* Header Rail - Merged Seamlessly with Canvas */
+#headerContainer {
+    background-color: #000000;
+    border: none;
+    min-height: 50px;
+    max-height: 54px;
+}
+
+QLabel#appTitle {
+    font-family: "Segoe UI Variable Display", "Segoe UI", Arial, sans-serif;
+    font-size: 16px;
+    font-weight: 800;
+    color: #FFFFFF;
+    border: none;
+}
+
+/* Professional Enterprise Admin Avatar Badge (No emoji) */
+#avatarBadge {
+    background-color: rgba(43, 29, 6, 0.90);
+    color: #FDE047;
+    border: none;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-weight: 700;
+    font-size: 11px;
+}
+
+/* Navigation Dock / Sidebar - Borderless & Merged */
+#sidebarContainer {
+    background-color: #000000;
+    border: none;
+}
+
+QLabel#sidebarSectionTitle {
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    color: #737373;
+    border: none;
+}
+
+/* Sidebar Navigation Items */
+QPushButton#navButton {
+    background-color: transparent;
+    color: #A3A3A3;
+    border: none;
+    border-radius: 6px;
+    padding: 10px 14px;
+    text-align: left;
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-weight: 600;
+    font-size: 13px;
+}
+
+QPushButton#navButton:hover {
+    background-color: #141414;
+    color: #FFFFFF;
+}
+
+QPushButton#navButton[active="true"] {
+    background-color: rgba(234, 179, 8, 0.14);
+    color: #FDE047;
+    font-weight: 700;
+    border-left: 3px solid #EAB308;
+    border-radius: 0px 6px 6px 0px;
+}
+
+/* ==============================================================
+   SEAMLESS PAGE SURFACES (ZERO BORDERS, MERGED WITH PAGE)
+   ============================================================== */
+#cardSurface {
+    background-color: #0c0c0c;
+    border: none;
+    border-radius: 8px;
+}
+
+#cardSurfaceMuted {
+    background-color: #060606;
+    border: none;
+    border-radius: 8px;
+}
+
+/* Typography Hierarchy */
+QLabel#sectionTitle {
+    font-family: "Segoe UI Variable Display", "Segoe UI", Arial, sans-serif;
+    font-size: 17px;
+    font-weight: 700;
+    color: #FFFFFF;
+    border: none;
+}
+
+QLabel#cardTitle {
+    font-family: "Segoe UI Variable Display", "Segoe UI", Arial, sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    color: #FFFFFF;
+    border: none;
+}
+
+QLabel#subTitle {
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-size: 12px;
+    color: #A3A3A3;
+    border: none;
+}
+
+QLabel#telemetryLabel {
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    color: #737373;
+    border: none;
+}
+
+QLabel#statValue {
+    font-family: "Segoe UI Variable Display", "Segoe UI", Arial, sans-serif;
+    font-size: 24px;
+    font-weight: 700;
+    color: #FFFFFF;
+    border: none;
+}
+
+QLabel#statLabel {
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    color: #A3A3A3;
+    border: none;
+}
+
+/* Seamless Buttons */
+QPushButton {
+    background-color: #181818;
+    color: #FFFFFF;
+    border: none;
+    border-radius: 5px;
+    padding: 7px 14px;
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-weight: 600;
+    font-size: 12px;
+}
+
+QPushButton:hover {
+    background-color: #242424;
+    color: #FFFFFF;
+    border: none;
+}
+
+QPushButton:pressed {
+    background-color: #101010;
+    border: none;
+}
+
+QPushButton:disabled {
+    background-color: #0a0a0a;
+    color: #444444;
+    border: none;
+}
+
+/* Primary Action Button (Operative Hazard Yellow #EAB308) */
+QPushButton#primaryButton, QPushButton[active="true"] {
+    background-color: #EAB308;
+    color: #000000;
+    border: none;
+    font-weight: 700;
+    border-radius: 5px;
+}
+
+QPushButton#primaryButton:hover, QPushButton[active="true"]:hover {
+    background-color: #FACC15;
+    border: none;
+}
+
+QPushButton#primaryButton:pressed, QPushButton[active="true"]:pressed {
+    background-color: #CA8A04;
+    border: none;
+}
+
+/* Success Buttons */
+QPushButton#successButton {
+    background-color: #059669;
+    color: #FFFFFF;
+    border: none;
+    font-weight: 600;
+    border-radius: 5px;
+}
+
+QPushButton#successButton:hover {
+    background-color: #10B981;
+    border: none;
+}
+
+QPushButton#successButton:pressed {
+    background-color: #047857;
+    border: none;
+}
+
+/* Destructive / Halt Buttons */
+QPushButton#dangerButton {
+    background-color: #450a0a;
+    color: #F87171;
+    border: none;
+    font-weight: 600;
+    border-radius: 5px;
+}
+
+QPushButton#dangerButton:hover {
+    background-color: #7F1D1D;
+    color: #FFFFFF;
+    border: none;
+}
+
+QPushButton#dangerButton:pressed {
+    background-color: #991B1B;
+    color: #FFFFFF;
+    border: none;
+}
+
+/* Seamless Inputs & Selectors */
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+    background-color: #121212;
+    color: #FFFFFF;
+    border: none;
+    border-radius: 5px;
+    padding: 6px 10px;
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-size: 13px;
+}
+
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+    border: 1px solid #EAB308;
+    background-color: #181818;
+}
+
+QComboBox::drop-down {
+    border: none;
+    padding-right: 8px;
+}
+
+QComboBox QAbstractItemView {
+    background-color: #121212;
+    color: #FFFFFF;
+    selection-background-color: rgba(234, 179, 8, 0.18);
+    selection-color: #FDE047;
+    border: none;
+}
+
+/* Seamless Console & Text Areas */
+QPlainTextEdit, QTextEdit {
+    background-color: #070707;
+    color: #FFFFFF;
+    border: none;
+    border-radius: 6px;
+    padding: 8px;
+    font-family: "Cascadia Code", Consolas;
+    font-size: 12px;
+}
+
+QPlainTextEdit:focus, QTextEdit:focus {
+    border: 1px solid #EAB308;
+}
+
+/* Seamless Status Chips & Badges */
+QLabel#statusPill {
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-weight: 700;
+    font-size: 11px;
+    border: none;
+}
+
+QLabel#statusPill[status="online"] {
+    background-color: rgba(6, 45, 30, 0.85);
+    color: #4ADE80;
+    border: none;
+}
+
+QLabel#statusPill[status="pending"] {
+    background-color: rgba(43, 29, 6, 0.85);
+    color: #FDE047;
+    border: none;
+}
+
+QLabel#statusPill[status="offline"] {
+    background-color: rgba(43, 8, 8, 0.85);
+    color: #F87171;
+    border: none;
+}
+
+QLabel#statusPill[status="chip"] {
+    background-color: rgba(255, 255, 255, 0.05);
+    color: #A3A3A3;
+    border: none;
+}
+
+/* Seamless Data Tables (Merged with page) */
+QTableWidget {
+    background-color: #0a0a0a;
+    border: none;
+    border-radius: 6px;
+    gridline-color: transparent;
+    selection-background-color: rgba(234, 179, 8, 0.16);
+    selection-color: #FDE047;
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-size: 12px;
+    color: #FFFFFF;
+}
+
+QHeaderView::section {
+    background-color: #111111;
+    color: #888888;
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-weight: 700;
+    font-size: 11px;
+    padding: 8px 12px;
+    border: none;
+}
+
+/* Bottom Status Rail */
+#bottomStatusRail {
+    background-color: #000000;
+    border: none;
+    min-height: 28px;
+    max-height: 32px;
+}
+
+QLabel#bottomRailText {
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    color: #888888;
+    border: none;
+}
+
+/* Splitters (Zero lines) */
+QSplitter::handle {
+    background-color: transparent;
+    border: none;
+    width: 6px;
+    height: 6px;
+}
+
+/* Progress Bars */
+QProgressBar {
+    background-color: #121212;
+    border: none;
+    border-radius: 3px;
+    height: 6px;
+    text-align: center;
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-size: 10px;
+    color: #A3A3A3;
+}
+
+QProgressBar::chunk {
+    background-color: #EAB308;
+    border-radius: 2px;
+}
+
+/* Clean Scrollbars */
+QScrollBar:vertical {
+    background: #000000;
+    width: 6px;
+    margin: 0px;
+    border: none;
+}
+
+QScrollBar::handle:vertical {
+    background: #222222;
+    min-height: 24px;
+    border-radius: 3px;
+    border: none;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #333333;
+}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
+    border: none;
+}

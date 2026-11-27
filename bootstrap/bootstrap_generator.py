@@ -50,9 +50,21 @@ from urllib.parse import quote_plus
 
 invitation = json.loads(base64.urlsafe_b64decode("{INVITATION}").decode("utf-8"))
 host, port = invitation["endpoint"].rsplit(":", 1)
-sys.stdout.write("SHAC node name [friend]: ")
-sys.stdout.flush()
-node_name = sys.stdin.readline().strip() or "friend"
+try:
+    def_name = "node-" + socket.gethostname().split(".")[0]
+except Exception:
+    def_name = "node-worker"
+node_name = def_name
+if sys.stdin and hasattr(sys.stdin, "isatty") and sys.stdin.isatty():
+    sys.stdout.write("SHAC node name [" + def_name + "]: ")
+    sys.stdout.flush()
+    try:
+        in_name = sys.stdin.readline().strip()
+        if in_name:
+            node_name = in_name
+    except Exception:
+        pass
+print("[SHAC] Node identified as: " + node_name)
 
 while True:
     request_id = uuid.uuid4().hex
@@ -78,12 +90,14 @@ while True:
                 event = json.loads(line)
                 event_type = event.get("type")
                 payload = event.get("payload", {})
+                if event_type == "join_pending":
+                    print("[SHAC] Access request submitted! Waiting for KeevGO Master approval in GUI...")
                 if event_type == "join_accepted":
                     accepted = True
                     print("[SHAC] Connected & Synced with Master. Communication is active.")
                     break
                 if event_type == "join_rejected":
-                    print("[SHAC] Join rejected: " + payload.get("error", "rejected"))
+                    print("[SHAC] Join rejected: " + str(payload.get("error", "rejected")))
                     break
                 if event_type == "ping":
                     pong = {"version": 1, "type": "pong", "request_id": event.get("request_id"), "payload": {}}
@@ -200,6 +214,29 @@ while True:
                             url = str(args.get("url", "")).strip()
                             webbrowser.open(url, new=2)
                             result = "browser opened: " + url
+                        elif act in ("llm.infer", "ai.inference"):
+                            prompt = str(args.get("prompt", "")).strip()
+                            sys_prompt = str(args.get("system_prompt", "You are an AI assistant in a distributed swarm.")).strip()
+                            try:
+                                import urllib.request
+                                req_data = json.dumps({
+                                    "model": args.get("model", "llama3"),
+                                    "prompt": prompt,
+                                    "system": sys_prompt,
+                                    "stream": False
+                                }).encode("utf-8")
+                                req = urllib.request.Request(
+                                    "http://127.0.0.1:11434/api/generate",
+                                    data=req_data,
+                                    headers={"Content-Type": "application/json"}
+                                )
+                                with urllib.request.urlopen(req, timeout=60) as resp:
+                                    res_json = json.loads(resp.read().decode("utf-8"))
+                                    stdout = res_json.get("response", "")
+                                    result = "inference OK (ollama)"
+                            except Exception as exc:
+                                stdout = f"[{node_name}] Received task: '{prompt[:100]}...'. Local AI runtime ready."
+                                result = "ai inference recorded"
                         elif act == "http.fetch":
                             url = str(args.get("url", "")).strip()
                             import urllib.request

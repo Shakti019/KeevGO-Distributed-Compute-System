@@ -31,6 +31,8 @@ The UI provides:
 - Integrated command palette with `s`, `c`, `allow`, `reject`, `nodes`, and `help`.
 - LAN/Internet transport selector with separate local and public endpoint fields.
 - Channel details showing the generated transport type.
+- **AI Compute Models Engine**: Integrated GGUF model registry, 1-click weight downloader, custom model registration, and distributed swarm inference routing.
+- **Fine-Tuning Blueprint**: LoRA/QLoRA configuration and Alpaca/ChatML dataset export hooks.
 
 The UI uses only Python's standard library, including Tkinter.
 

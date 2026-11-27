@@ -30,7 +30,7 @@ class NodeTerminalWindow(QDialog):
             }
             QLabel {
                 color: #00F0FF;
-                font-family: 'Consolas', 'Courier New', monospace;
+                font-family: 'Cascadia Code', Consolas;
                 font-weight: bold;
             }
             QPlainTextEdit {
@@ -38,7 +38,7 @@ class NodeTerminalWindow(QDialog):
                 color: #00FF9D;
                 border: 1px solid #1E293B;
                 border-radius: 6px;
-                font-family: 'Consolas', 'Courier New', monospace;
+                font-family: 'Cascadia Code', Consolas;
                 font-size: 13px;
                 padding: 10px;
             }
@@ -47,7 +47,7 @@ class NodeTerminalWindow(QDialog):
                 color: #FFFFFF;
                 border: 1px solid #00F0FF;
                 border-radius: 6px;
-                font-family: 'Consolas', 'Courier New', monospace;
+                font-family: 'Cascadia Code', Consolas;
                 font-size: 13px;
                 padding: 8px 12px;
             }
@@ -61,7 +61,7 @@ class NodeTerminalWindow(QDialog):
                 border-radius: 6px;
                 font-weight: bold;
                 padding: 8px 16px;
-                font-family: 'Consolas', 'Courier New', monospace;
+                font-family: 'Cascadia Code', Consolas;
             }
             QPushButton:hover {
                 background-color: #00FF9D;
@@ -80,12 +80,12 @@ class NodeTerminalWindow(QDialog):
         header.addWidget(QLabel(f"[NODE DEDICATED CLI] {node_id} @ {address}"))
         header.addStretch()
         
-        self.btn_screen_mirror = QPushButton("📺 SCREEN MIRROR")
+        self.btn_screen_mirror = QPushButton("SCREEN MIRROR")
         self.btn_screen_mirror.setStyleSheet("background-color: #0EA5E9; color: #FFFFFF;")
         self.btn_screen_mirror.clicked.connect(self._open_mirror_window)
         header.addWidget(self.btn_screen_mirror)
 
-        self.btn_script_editor = QPushButton("📜 PASTE & RUN SCRIPT / CODE")
+        self.btn_script_editor = QPushButton("PASTE & RUN SCRIPT / CODE")
         self.btn_script_editor.setStyleSheet("background-color: #10B981; color: #FFFFFF;")
         self.btn_script_editor.clicked.connect(self._open_script_editor_dialog)
         header.addWidget(self.btn_script_editor)
@@ -209,7 +209,7 @@ class NodeTerminalWindow(QDialog):
 
         editor = QPlainTextEdit()
         editor.setPlaceholderText("# Paste your Python code, PowerShell script, or text of any length here...\nprint('Executing remote script on node!')")
-        editor.setStyleSheet("font-family: 'Consolas', 'Courier New', monospace; font-size: 13px; background-color: #050810; color: #00FF9D; padding: 10px;")
+        editor.setStyleSheet("font-family: 'Cascadia Code', Consolas; font-size: 13px; background-color: #050810; color: #00FF9D; padding: 10px;")
         layout.addWidget(editor)
 
         opt_row = QHBoxLayout()

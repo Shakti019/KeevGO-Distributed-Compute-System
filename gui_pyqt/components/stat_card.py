@@ -1,29 +1,20 @@
-from PyQt6.QtWidgets import QFrame, QVBoxLayout, QLabel, QGraphicsDropShadowEffect
-from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import QFrame, QVBoxLayout, QLabel
 
 
 class StatCard(QFrame):
     """
-    Elevated Microsoft 365 style KPI metric card widget.
+    Tactile KPI metric card widget matching context/DESIGN.md.
     """
     def __init__(self, title: str, initial_value: str = "0", parent=None):
         super().__init__(parent)
         self.setObjectName("cardSurface")
-        self.setMinimumHeight(95)
-
-        # Subtle Drop Shadow Effect
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(16)
-        shadow.setColor(QColor(15, 23, 42, 18))  # Slate dark shadow alpha
-        shadow.setYOffset(3)
-        shadow.setXOffset(0)
-        self.setGraphicsEffect(shadow)
+        self.setMinimumHeight(86)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setContentsMargins(16, 12, 16, 12)
         layout.setSpacing(4)
 
-        self.title_label = QLabel(title)
+        self.title_label = QLabel(title.upper())
         self.title_label.setObjectName("statLabel")
         layout.addWidget(self.title_label)
 

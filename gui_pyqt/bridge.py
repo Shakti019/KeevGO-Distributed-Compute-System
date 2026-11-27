@@ -68,11 +68,16 @@ class SwarmBridge(QObject):
                     admin_token=self.admin_token
                 )
                 self.server.on_state_change = self.emit_state
+                self.server.on_log_emitted = lambda level, msg: self.log_emitted.emit(level, msg)
                 self.server.on_chat_received = lambda sender, text: self.log_emitted.emit("CHAT", f"{sender}: {text}")
                 self.server.on_task_response = lambda resp: self.task_response_received.emit(resp)
                 if self.channel:
                     self.server.channels[self.channel.channel_id] = self.channel
                     self.server.active_channel_id = self.channel.channel_id
+                    self.server._save_persistent_channels()
+                elif self.server.channels:
+                    # Restore channel from persistent storage
+                    self.channel = list(self.server.channels.values())[-1]
 
                 self.loop.run_until_complete(self.server.start())
                 self.server_running = True
@@ -125,6 +130,7 @@ class SwarmBridge(QObject):
         if self.server:
             self.server.channels[self.channel.channel_id] = self.channel
             self.server.active_channel_id = self.channel.channel_id
+            self.server._save_persistent_channels()
 
         generator = BootstrapGenerator(self.channel, "")
         bootstrap_cmd = generator.generate()
@@ -169,29 +175,56 @@ class SwarmBridge(QObject):
     def emit_state(self):
         active_nodes = []
         pending_nodes = []
-        if self.server:
-            for session in getattr(self.server, 'sessions', []):
-                if session.accepted:
-                    peer = session.writer.get_extra_info('peername') if session.writer else ("127.0.0.1", 0)
-                    addr_str = f"{peer[0]}:{peer[1]}" if peer else "N/A"
-                    active_nodes.append({
-                        "id": session.node_id or "NODE",
-                        "addr": addr_str,
-                        "status": "Accepted"
-                    })
+        try:
+            if self.server:
+                # Thread-safe snapshot copy of active sessions
+                sessions_snapshot = list(getattr(self.server, 'sessions', []))
+                for session in sessions_snapshot:
+                    if getattr(session, 'accepted', False):
+                        peer = ("127.0.0.1", 0)
+                        if getattr(session, 'writer', None):
+                            try:
+                                peer = session.writer.get_extra_info('peername') or ("127.0.0.1", 0)
+                            except Exception:
+                                peer = ("127.0.0.1", 0)
+                        addr_str = f"{peer[0]}:{peer[1]}" if peer else "N/A"
+                        node_name = getattr(session, 'node_name', '') or getattr(session, 'node_id', '') or "NODE"
+                        active_nodes.append({
+                            "id": getattr(session, 'node_id', '') or "NODE",
+                            "name": node_name,
+                            "addr": addr_str,
+                            "status": "Accepted"
+                        })
 
-            for req_id, req in getattr(self.server, 'pending', {}).items():
-                pending_nodes.append({
-                    "id": req_id,
-                    "addr": f"{req.get('node_name', 'Node')} ({req.get('channel_id', '')})",
-                    "status": "Pending"
-                })
+                # Thread-safe snapshot copy of pending requests
+                pending_snapshot = dict(getattr(self.server, 'pending', {}))
+                for req_id, req in pending_snapshot.items():
+                    req_session = req.get("session")
+                    peer_str = ""
+                    if req_session and getattr(req_session, 'writer', None):
+                        try:
+                            p = req_session.writer.get_extra_info('peername')
+                            if p:
+                                peer_str = f"{p[0]}:{p[1]}"
+                        except Exception:
+                            pass
+                    node_name = req.get('node_name', 'Remote Node')
+                    channel_id = req.get('channel_id', '')
+                    addr_display = f"{node_name} [{peer_str}] ({channel_id})" if peer_str else f"{node_name} ({channel_id})"
+                    pending_nodes.append({
+                        "id": req_id,
+                        "name": node_name,
+                        "addr": addr_display,
+                        "status": "Pending"
+                    })
+        except Exception as ex:
+            print(f"[BRIDGE ERROR in emit_state] {ex}", flush=True)
 
         state = {
             "server_running": self.server_running,
             "host": self.server.host if self.server else "",
             "port": self.server.port if self.server else 8765,
-            "channel_id": self.channel.channel_id if self.channel else "None",
+            "channel_id": self.channel.channel_id if self.channel else (getattr(self.server, 'active_channel_id', None) or "None"),
             "active_nodes": active_nodes,
             "pending_nodes": pending_nodes,
             "admin_authenticated": self.admin_authenticated

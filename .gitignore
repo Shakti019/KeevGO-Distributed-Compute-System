@@ -1,0 +1,27 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+
+# Heavy model weights & checkpoints (exceeds GitHub 100MB limit)
+models/weights/
+*.gguf
+*.bin
+*.pt
+*.safetensors
+fine_tune_jobs/
+
+# Environment & credentials
+.venv/
+venv/
+ENV/
+token.txt
+.shac-master-token
+.shac-channels.json
+
+# Logs & temp files
+*.log
+shac.log
+scratch/
+.pytest_cache/

@@ -16,7 +16,9 @@ include = [
     "network*",
     "bootstrap*",
     "gui_pyqt*",
-    "security*"
+    "security*",
+    "models*",
+    "skills*"
 ]
 
 

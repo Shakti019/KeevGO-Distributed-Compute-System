@@ -54,6 +54,7 @@ class SHACServer:
         self.heartbeat_timeout = 45
         self._heartbeat_task = None
         self.on_state_change = None
+        self.on_log_emitted = None
         self.on_chat_received = None
         self.on_task_response = None
         self.state_file = Path(".shac-channels.json")
@@ -117,9 +118,15 @@ class SHACServer:
             return text
         return f"\033[{color}m{text}\033[0m"
 
-    @classmethod
-    def _log(cls, text, color="94"):
-        print(cls._paint(text, color), flush=True)
+    def _log(self, text, color="94"):
+        print(self._paint(text, color), flush=True)
+        if callable(getattr(self, 'on_log_emitted', None)):
+            try:
+                level_map = {"91": "ERROR", "92": "SUCCESS", "93": "WARNING", "96": "INFO"}
+                lvl = level_map.get(color, "INFO")
+                self.on_log_emitted(lvl, text)
+            except Exception:
+                pass
 
     @staticmethod
     def _digest(token):
@@ -281,7 +288,8 @@ class SHACServer:
         session = ServerSession(reader, writer)
         self.sessions.add(session)
         address = writer.get_extra_info("peername")
-        print(f"[SERVER] Connection accepted from {address}", flush=True)
+        self._log(f"[SERVER] Connection accepted from {address}", "96")
+        self._notify_state_change()
         try:
             while True:
                 line = await reader.readline()
@@ -345,34 +353,46 @@ class SHACServer:
 
     async def join_request(self, session, message):
         payload = message["payload"]
-        channel = self.channels.get(payload.get("channel_id"))
+        channel_id = str(payload.get("channel_id") or "").strip()
+        channel = self.channels.get(channel_id)
+        if channel is None:
+            # Case-insensitive fallback
+            for cid, cobj in self.channels.items():
+                if cid.lower() == channel_id.lower():
+                    channel = cobj
+                    break
+
         if channel is None or not channel.is_active() or channel.credential != payload.get("credential"):
-            print(
-                f"[SERVER] Rejected invalid join for {payload.get('channel_id')}",
-                flush=True,
-            )
-            await session.send(reply(message, "join_rejected", {"error": "Invalid or inactive channel."}))
+            err_msg = f"Channel '{channel_id}' not found on server." if channel is None else "Invalid channel credential."
+            self._log(f"[SERVER] Rejected join for {channel_id}: {err_msg}", "91")
+            await session.send(reply(message, "join_rejected", {"error": err_msg}))
             return
+
         request_id = uuid.uuid4().hex
         node_id = f"node-{secrets.token_hex(4)}"
-        node_name = payload.get("node_name") or "node"
+        node_name = (payload.get("node_name") or "node").strip()
         session.node_id = node_id
         session.node_name = node_name
         session.channel_id = channel.channel_id
 
         # Auto-accept if previously approved by master
-        if (channel.channel_id, node_name) in self.approved_nodes:
+        if (channel.channel_id, node_name) in self.approved_nodes or any(nid == node_name for cid, nid in self.approved_nodes if cid == channel.channel_id):
             session.accepted = True
             await session.send(make_message("join_accepted", {
                 "node_id": node_id,
                 "channel_id": channel.channel_id,
             }))
             self._log(
-                f"[CHANNEL] Auto-reconnected approved node: {node_name} ({node_id}) to {channel.channel_id}",
+                f"[CHANNEL] Auto-reconnected previously approved node: {node_name} ({node_id}) to {channel.channel_id}",
                 "92",
             )
             self._notify_state_change()
             return
+
+        # Deduplicate existing pending requests for same node name & channel
+        for old_id, old_req in list(self.pending.items()):
+            if old_req.get("node_name") == node_name and old_req.get("channel_id") == channel.channel_id:
+                del self.pending[old_id]
 
         self.pending[request_id] = {
             "session": session,
@@ -381,11 +401,12 @@ class SHACServer:
             "channel_id": channel.channel_id,
             "created_at": time.time(),
         }
-        print(
-            f"[SERVER] Join request pending: {request_id} "
-            f"node={node_id} name={payload.get('node_name') or 'node'} "
-            f"channel={channel.channel_id}",
-            flush=True,
+
+        peer = session.writer.get_extra_info("peername") if session.writer else ("remote", 0)
+        peer_addr = f"{peer[0]}:{peer[1]}" if peer else "remote"
+        self._log(
+            f"[REQUEST] Device '{node_name}' ({peer_addr}) waiting for approval on {channel.channel_id} (ReqID: {request_id[:8]})",
+            "93",
         )
         await session.send(reply(message, "join_pending", {
             "request_id": request_id,
@@ -599,13 +620,12 @@ class SHACServer:
 
     async def remove_session(self, session):
         self.sessions.discard(session)
-        for request_id, request in self.pending.items():
-            if request["session"] is session:
-                request["session"] = None
-                print(
-                    f"[SERVER] Pending request retained after disconnect: {request_id}",
-                    flush=True,
-                )
+        # Clear dead pending requests tied to this disconnected session
+        dead_reqs = [req_id for req_id, req in list(self.pending.items()) if req.get("session") is session]
+        for req_id in dead_reqs:
+            del self.pending[req_id]
+            print(f"[SERVER] Cleared pending request on disconnect: {req_id}", flush=True)
+        self._notify_state_change()
 
     def _expire_requests(self):
         now = time.time()

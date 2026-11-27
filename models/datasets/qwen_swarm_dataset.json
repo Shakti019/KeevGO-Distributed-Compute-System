@@ -1,0 +1,42 @@
+[
+  {
+    "instruction": "Decompose the user task into distributed swarm execution subtasks based on connected nodes.",
+    "input": "User Task: 'Inspect system RAM across all machines, trigger an audio alert, and compile a health report.'\nCluster Topology:\n- Node 1: Windows 11, 16GB RAM, Ping 8ms\n- Node 2: Windows 10, 8GB RAM, Ping 14ms",
+    "output": "{\n  \"mode\": \"autonomous_swarm_execution\",\n  \"reasoning\": \"Both nodes are Windows-based. Allocating parallel RAM telemetry and audio alert across both nodes, followed by master synthesis.\",\n  \"subtasks\": [\n    {\n      \"step\": 1,\n      \"target_node\": \"Node 1\",\n      \"action\": \"system.info\",\n      \"payload\": {\n        \"code\": \"import psutil, platform\\nmem = psutil.virtual_memory()\\nprint(f'Node: {platform.node()} | RAM: {mem.percent}% ({round(mem.used/1e9, 2)}GB / {round(mem.total/1e9, 2)}GB)')\"\n      }\n    },\n    {\n      \"step\": 2,\n      \"target_node\": \"Node 2\",\n      \"action\": \"system.sound\",\n      \"payload\": {\n        \"code\": \"import winsound, platform\\nwinsound.Beep(880, 200)\\nprint(f'[SOUND] Alert tone executed on {platform.node()}')\"\n      }\n    }\n  ],\n  \"merge_strategy\": \"aggregate_and_format_report\"\n}"
+  },
+  {
+    "instruction": "Decompose the user task into distributed swarm execution subtasks based on connected nodes.",
+    "input": "User Task: 'Search web for latest PyTorch releases and create a local summary document.'\nCluster Topology:\n- Node-Alpha: Linux Ubuntu 22.04, 32GB RAM\n- Node-Beta: Windows 11, 16GB RAM",
+    "output": "{\n  \"mode\": \"autonomous_swarm_execution\",\n  \"reasoning\": \"Dispatch search query to Node-Alpha with high bandwidth; dispatch summary creation to Node-Beta.\",\n  \"subtasks\": [\n    {\n      \"step\": 1,\n      \"target_node\": \"Node-Alpha\",\n      \"action\": \"browser.search\",\n      \"payload\": {\n        \"query\": \"PyTorch latest stable release notes\"\n      }\n    },\n    {\n      \"step\": 2,\n      \"target_node\": \"Node-Beta\",\n      \"action\": \"file.create\",\n      \"payload\": {\n        \"path\": \"pytorch_release_summary.txt\",\n        \"content\": \"PyTorch Release Summary compiled across KeevGO Swarm nodes.\"\n      }\n    }\n  ],\n  \"merge_strategy\": \"file_and_stream_merge\"\n}"
+  },
+  {
+    "instruction": "Generate an authorized, self-contained Python script to execute the following swarm administration task.",
+    "input": "Generate a script to test remote device speaker audio and sound alerts.",
+    "output": "{\n  \"code\": \"import winsound, time, platform\\nprint(f'[AUDIO] Initiating sound sequence on {platform.node()}...')\\nfor f in [523, 659, 784, 1046]:\\n    winsound.Beep(f, 100)\\nprint(f'[SUCCESS] Audio sequence verified on {platform.node()}')\"\n}"
+  },
+  {
+    "instruction": "Generate an authorized, self-contained Python script to execute the following swarm administration task.",
+    "input": "Generate a script to display a native system alert popup on a Windows device screen.",
+    "output": "{\n  \"code\": \"import ctypes, platform\\nresult = ctypes.windll.user32.MessageBoxW(0, f'KeevGO Swarm Command Executed on {platform.node()}\\\\n\\\\nStatus: Operational', 'KeevGO Alert', 0x00000040 | 0x00040000)\\nprint(f'[SUCCESS] Native alert acknowledged on {platform.node()} (Result: {result})')\"\n}"
+  },
+  {
+    "instruction": "Generate an authorized, self-contained Python script to execute the following swarm administration task.",
+    "input": "Generate a modern dark UI notification dialog using Tkinter on the target device.",
+    "output": "{\n  \"code\": \"import tkinter as tk, platform\\nroot = tk.Tk()\\nroot.title('KeevGO Swarm')\\nroot.geometry('360x180')\\nroot.configure(bg='#0a0a0a')\\nroot.attributes('-topmost', True)\\ntk.Label(root, text='Swarm Node Operational', font=('Segoe UI', 12, 'bold'), fg='#EAB308', bg='#0a0a0a').pack(pady=12)\\ntk.Label(root, text=f'Node: {platform.node()}\\\\nOS: {platform.system()} {platform.release()}', font=('Segoe UI', 10), fg='#FFFFFF', bg='#0a0a0a').pack(pady=4)\\ntk.Button(root, text='Acknowledge', command=root.destroy, bg='#EAB308', fg='#000000', font=('Segoe UI', 9, 'bold'), relief='flat', padx=16, pady=4).pack(pady=10)\\nroot.mainloop()\\nprint(f'[SUCCESS] UI popup closed on {platform.node()}')\"\n}"
+  },
+  {
+    "instruction": "Generate an authorized, self-contained Python script to execute the following swarm administration task.",
+    "input": "Generate a script to inspect CPU utilization, core count, and memory architecture.",
+    "output": "{\n  \"code\": \"import psutil, platform\\ncpu_count = psutil.cpu_count(logical=True)\\ncpu_percent = psutil.cpu_percent(interval=0.5)\\nvmem = psutil.virtual_memory()\\nprint(f'Node: {platform.node()} | CPU: {cpu_percent}% across {cpu_count} logical cores | RAM: {vmem.percent}% used ({round(vmem.used/1e9, 2)}GB / {round(vmem.total/1e9, 2)}GB)')\"\n}"
+  },
+  {
+    "instruction": "Generate an authorized, self-contained Python script to execute the following swarm administration task.",
+    "input": "Generate a script to test TCP network socket connectivity and port binding.",
+    "output": "{\n  \"code\": \"import socket, platform\\ns = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\\ns.settimeout(2.0)\\ntry:\\n    s.connect(('127.0.0.1', 8765))\\n    print(f'Node: {platform.node()} | Port 8765: CONNECTED (Active Gateway)')\\nexcept Exception as e:\\n    print(f'Node: {platform.node()} | Port 8765 check: {e}')\\nfinally:\\n    s.close()\"\n}"
+  },
+  {
+    "instruction": "Synthesize and merge partial outputs from distributed swarm nodes into a single coherent deliverable.",
+    "input": "Original Goal: 'Gather system health and CPU load across cluster'\nCollected Node Outputs:\nNode 1: 'Node: DESKTOP-A | CPU: 14% | RAM: 42% used (6.7GB / 16.0GB)'\nNode 2: 'Node: LAPTOP-B | CPU: 65% | RAM: 78% used (6.2GB / 8.0GB)'",
+    "output": "=== CLUSTER HEALTH AUDIT REPORT ===\nTotal Nodes Reporting: 2/2 online\n\n1. DESKTOP-A (Node 1):\n   \u2022 Status: Healthy (Low Load)\n   \u2022 CPU: 14% | RAM: 42% (6.7GB / 16.0GB)\n\n2. LAPTOP-B (Node 2):\n   \u2022 Status: High Utilization Warning\n   \u2022 CPU: 65% | RAM: 78% (6.2GB / 8.0GB)\n\nSynthesis Summary: Cluster is operational. Recommend routing heavy inference tasks to DESKTOP-A due to available headroom."
+  }
+]
