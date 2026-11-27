@@ -352,7 +352,7 @@ class ModelsView(QWidget):
             self.workload_stack.addWidget(self.skills_view)
 
         main_layout.addWidget(self.workload_stack)
-
+        self._switch_workload(0)
     def _switch_workload(self, index: int):
         self.workload_stack.setCurrentIndex(index)
         self.btn_mode_chat.setObjectName("primaryButton" if index == 0 else "")
