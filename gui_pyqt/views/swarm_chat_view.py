@@ -167,84 +167,76 @@ class SwarmAgentInferenceWorker(QThread):
     def _synthesize_dynamic_solution(self, prompt: str, targets: List[str]) -> str:
         """Dynamic code generator for common developer and swarm automation requests."""
         p_lower = prompt.lower()
+        target_str = ", ".join(targets)
         if "html" in p_lower or "css" in p_lower or "web" in p_lower or "browser" in p_lower:
-            return f"""<think>
-1. User Request: Setup an HTML/CSS project and launch it in the web browser on node {', '.join(targets)}.
-2. Strategy: Create an application directory 'swarm_app', write a modern index.html with styles.css.
-3. Execution: Launch the default browser using python's built-in webbrowser module and print confirmation.
-</think>
-
-```python
-import os
-import webbrowser
-import platform
-
-app_dir = os.path.abspath("swarm_web_app")
-os.makedirs(app_dir, exist_ok=True)
-
-html_path = os.path.join(app_dir, "index.html")
-css_path = os.path.join(app_dir, "style.css")
-
-html_content = \"\"\"<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>KeevGO Swarm App</title>
-    <link rel="stylesheet" href="style.css">
-</head>
-<body>
-    <div class="card">
-        <h1>KeevGO Swarm Project</h1>
-        <p class="subtitle">Distributed Node Execution Active</p>
-        <p>This web application was autonomously generated and launched by KeevGO Swarm AI Agent on <b>""" + "{" + "platform.node()" + "}" + \"\"\"</b>.</p>
-        <button onclick="alert('Swarm node interactive button verified!')">Test Interactive UI</button>
-    </div>
-</body>
-</html>\"\"\"
-
-css_content = \"\"\"body {
-    background-color: #0c0c0c;
-    color: #ffffff;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    height: 100vh;
-    margin: 0;
-}
-.card {
-    background: #141414;
-    border: 1px solid #2a2a2a;
-    border-radius: 12px;
-    padding: 36px 48px;
-    text-align: center;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-}
-h1 { color: #EAB308; margin-bottom: 8px; }
-.subtitle { color: #A3A3A3; font-size: 14px; margin-top: 0; }
-button {
-    background: #EAB308;
-    color: #000;
-    font-weight: 700;
-    border: none;
-    padding: 10px 20px;
-    border-radius: 6px;
-    cursor: pointer;
-    margin-top: 16px;
-}
-button:hover { background: #FACC15; }\"\"\"
-
-with open(html_path, "w", encoding="utf-8") as f:
-    f.write(html_content)
-
-with open(css_path, "w", encoding="utf-8") as f:
-    f.write(css_content)
-
-print(f"[SUCCESS] Project setup at: {app_dir}")
-webbrowser.open(f"file://{html_path}")
-print(f"[BROWSER] Launched {html_path} in default web browser on {platform.node()}")
-```"""
+            cot = (
+                f"1. User Request: Setup an HTML/CSS project and launch it in the web browser on node {target_str}.\n"
+                "2. Strategy: Create an application directory 'swarm_web_app', write modern index.html with style.css.\n"
+                "3. Execution: Launch the default browser using python's built-in webbrowser module and print confirmation."
+            )
+            code = (
+                "import os\n"
+                "import webbrowser\n"
+                "import platform\n\n"
+                "app_dir = os.path.abspath('swarm_web_app')\n"
+                "os.makedirs(app_dir, exist_ok=True)\n\n"
+                "html_path = os.path.join(app_dir, 'index.html')\n"
+                "css_path = os.path.join(app_dir, 'style.css')\n\n"
+                "html_content = '''<!DOCTYPE html>\n"
+                "<html lang=\"en\">\n"
+                "<head>\n"
+                "    <meta charset=\"UTF-8\">\n"
+                "    <title>KeevGO Swarm App</title>\n"
+                "    <link rel=\"stylesheet\" href=\"style.css\">\n"
+                "</head>\n"
+                "<body>\n"
+                "    <div class=\"card\">\n"
+                "        <h1>KeevGO Swarm Project</h1>\n"
+                "        <p class=\"subtitle\">Distributed Node Execution Active</p>\n"
+                "        <p>This web application was autonomously generated and launched by KeevGO Swarm AI Agent on <b>' + str(platform.node()) + '</b>.</p>\n"
+                "        <button onclick=\"alert('Swarm node interactive button verified!')\">Test Interactive UI</button>\n"
+                "    </div>\n"
+                "</body>\n"
+                "</html>'''\n\n"
+                "css_content = '''body {\n"
+                "    background-color: #0c0c0c;\n"
+                "    color: #ffffff;\n"
+                "    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;\n"
+                "    display: flex;\n"
+                "    justify-content: center;\n"
+                "    align-items: center;\n"
+                "    height: 100vh;\n"
+                "    margin: 0;\n"
+                "}\n"
+                ".card {\n"
+                "    background: #141414;\n"
+                "    border: 1px solid #2a2a2a;\n"
+                "    border-radius: 12px;\n"
+                "    padding: 36px 48px;\n"
+                "    text-align: center;\n"
+                "}\n"
+                "h1 { color: #EAB308; margin-bottom: 8px; }\n"
+                ".subtitle { color: #A3A3A3; font-size: 14px; margin-top: 0; }\n"
+                "button {\n"
+                "    background: #EAB308;\n"
+                "    color: #000;\n"
+                "    font-weight: 700;\n"
+                "    border: none;\n"
+                "    padding: 10px 20px;\n"
+                "    border-radius: 6px;\n"
+                "    cursor: pointer;\n"
+                "    margin-top: 16px;\n"
+                "}\n"
+                "button:hover { background: #FACC15; }'''\n\n"
+                "with open(html_path, 'w', encoding='utf-8') as f:\n"
+                "    f.write(html_content)\n\n"
+                "with open(css_path, 'w', encoding='utf-8') as f:\n"
+                "    f.write(css_content)\n\n"
+                "print(f'[SUCCESS] Project setup at: {app_dir}')\n"
+                "webbrowser.open(f'file://{html_path}')\n"
+                "print(f'[BROWSER] Launched {html_path} in default web browser on {platform.node()}')\n"
+            )
+            return f"<think>\n{cot}\n</think>\n\n```python\n{code}\n```"
         else:
             return f"""<think>
 1. Analyzing user task '{prompt}'.
