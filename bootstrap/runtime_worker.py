@@ -22,6 +22,11 @@ from bootstrap.pipeline_base import (
     TaskRequest,
     TaskResult,
 )
+from bootstrap.remote_control import RemoteInputController
+from bootstrap.screen_mirror import ScreenMirrorManager
+from worker.app_deployer import AppBundleReceiver
+from worker.device_agent_tab import read_control_state
+from worker.os_controller import OSController
 
 
 class PooledSocket:
@@ -162,6 +167,24 @@ class ParallelComputePipeline(BaseComputePipeline):
         self.node_name = node_name
         self.workspace_root = workspace_root or os.path.join(os.getcwd(), ".shac_workspaces")
         os.makedirs(self.workspace_root, exist_ok=True)
+        self.screen_mirror = ScreenMirrorManager()
+        self.remote_input = RemoteInputController()
+        self.os_controller = OSController()
+        self.app_receiver = AppBundleReceiver(apps_root=os.path.join(os.path.dirname(self.workspace_root), ".shac_apps"))
+        self.control_state_file = os.path.join(self.app_receiver.apps_root, "control_state.json")
+        self.events_log_file = os.path.join(self.app_receiver.apps_root, "agent_events.log")
+
+    def _log_event(self, message: str) -> None:
+        try:
+            with open(self.events_log_file, "a", encoding="utf-8") as handle:
+                handle.write(f"[{time.strftime('%H:%M:%S')}] {message}\n")
+        except Exception:
+            pass
+
+    def _has_full_control(self) -> bool:
+        if self.os_controller.full_control_granted:
+            return True
+        return bool(read_control_state(self.control_state_file).get("full_control", False))
 
     def _task_workspace(self, task_id: str) -> str:
         safe_id = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in task_id)[:48] or "task"
@@ -319,11 +342,16 @@ class ParallelComputePipeline(BaseComputePipeline):
             script_path = os.path.join(task_dir, "_shac_task.py")
             with open(script_path, "w", encoding="utf-8") as handle:
                 handle.write(code)
+            tmp_dir = os.path.join(task_dir, ".tmp")
+            os.makedirs(tmp_dir, exist_ok=True)
             env = os.environ.copy()
             env["SHAC_TASK_ID"] = task.task_id
             env["SHAC_STEP_ID"] = str(args.get("step_id", ""))
             env["SHAC_PORT"] = str(self._allocate_free_port())
             env["SHAC_WORKSPACE"] = task_dir
+            env["TMP"] = tmp_dir
+            env["TEMP"] = tmp_dir
+            env["HOME"] = task_dir
             if "upstream_context" in args:
                 env["SHAC_UPSTREAM_CONTEXT"] = json.dumps(args["upstream_context"])
             try:
@@ -426,43 +454,134 @@ class ParallelComputePipeline(BaseComputePipeline):
                 stderr = str(exc)
                 result = "http fetch failed"
 
+        elif act == "screen.start":
+            approved = True if self._has_full_control() else self.screen_mirror.request_permission()
+            if not approved:
+                return TaskResult(
+                    task_id=task.task_id,
+                    action=act,
+                    status="rejected",
+                    result="screen mirror permission denied",
+                )
+            result = "screen mirror session approved"
+
+        elif act == "screen.stop":
+            self.screen_mirror.stop_session()
+            result = "screen mirror session stopped"
+
         elif act in ("screen.frame", "screen.mirror"):
+            if not self._has_full_control():
+                if self.screen_mirror.is_approved is False:
+                    return TaskResult(
+                        task_id=task.task_id,
+                        action=act,
+                        status="rejected",
+                        result="screen mirror permission denied",
+                    )
+                if self.screen_mirror.is_approved is None:
+                    self.screen_mirror.request_permission()
+            use_hd = bool(args.get("hd", False))
+            frame = (
+                self.screen_mirror.capture_hd_frame(
+                    max_width=int(args.get("max_width", 1280)),
+                    quality=int(args.get("quality", 78)),
+                )
+                if use_hd
+                else self.screen_mirror.capture_frame()
+            )
+            if not frame.ok:
+                return TaskResult(
+                    task_id=task.task_id,
+                    action=act,
+                    status="rejected",
+                    stderr=frame.error,
+                    result="screen frame capture failed",
+                )
+            stdout = frame.b64_jpeg
+            result = f"frame captured ({frame.method})"
+
+        elif act == "input.start":
+            if not (self._has_full_control() or self.remote_input.request_permission()):
+                return TaskResult(
+                    task_id=task.task_id,
+                    action=act,
+                    status="rejected",
+                    result="remote control permission denied",
+                )
+            result = "remote control approved"
+
+        elif act == "input.stop":
+            self.remote_input.stop_control()
+            result = "remote control stopped"
+
+        elif act in ("input.mouse", "input.key"):
+            if not self._has_full_control():
+                if self.remote_input.is_approved is False:
+                    return TaskResult(
+                        task_id=task.task_id,
+                        action=act,
+                        status="rejected",
+                        result="remote control permission denied",
+                    )
+                if self.remote_input.is_approved is None:
+                    self.remote_input.request_permission()
             try:
-                if os.name == "nt":
-                    ps_code = (
-                        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
-                        "$b = New-Object System.Drawing.Bitmap("
-                        "[System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width, "
-                        "[System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height); "
-                        "$g = [System.Drawing.Graphics]::FromImage($b); "
-                        "$g.CopyFromScreen(0,0,0,0,$b.Size); "
-                        "$ms = New-Object System.IO.MemoryStream; "
-                        "$b.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg); "
-                        "[Convert]::ToBase64String($ms.ToArray())"
-                    )
-                    res = subprocess.run(
-                        ["powershell", "-Command", ps_code],
-                        capture_output=True,
-                        text=True,
-                        timeout=10,
-                    )
-                    stdout = res.stdout.strip()
-                    result = "windows frame captured"
-                elif os.path.exists("/system/bin/screencap"):
-                    res = subprocess.run(["/system/bin/screencap", "-p"], capture_output=True, timeout=10)
-                    stdout = base64.b64encode(res.stdout).decode("ascii")
-                    result = "android frame captured"
-                else:
-                    res = subprocess.run(
-                        shlex.split("import -window root -"),
-                        capture_output=True,
-                        timeout=10,
-                    )
-                    stdout = base64.b64encode(res.stdout).decode("ascii")
-                    result = "linux frame captured"
+                result = (
+                    self.remote_input.handle_mouse(args)
+                    if act == "input.mouse"
+                    else self.remote_input.handle_key(args)
+                )
             except Exception as exc:
-                stderr = str(exc)
-                result = "screen frame capture failed"
+                return TaskResult(
+                    task_id=task.task_id,
+                    action=act,
+                    status="rejected",
+                    stderr=str(exc),
+                    result="remote input failed",
+                )
+
+        elif act == "app.deploy_chunk":
+            try:
+                info = self.app_receiver.receive_chunk(args)
+                stdout = json.dumps(info)
+                result = "app deployed" if info.get("complete") else "app chunk received"
+            except Exception as exc:
+                return TaskResult(task_id=task.task_id, action=act, status="rejected", stderr=str(exc), result="app deploy failed")
+
+        elif act == "app.launch":
+            try:
+                pid = self.app_receiver.launch_app(
+                    str(args.get("app_name", "device_agent")),
+                    str(args.get("filename", "device_agent_tab.py")),
+                    args.get("extra_args") or [str(args.get("endpoint", "Master Gateway")), self.control_state_file],
+                )
+                stdout = json.dumps({"pid": pid})
+                result = f"app launched (pid={pid})"
+            except Exception as exc:
+                return TaskResult(task_id=task.task_id, action=act, status="rejected", stderr=str(exc), result="app launch failed")
+
+        elif act == "os.grant_full_control":
+            self.os_controller.grant_full_control()
+            self._log_event("Master granted FULL OS & Swarm Control.")
+            result = "full OS control granted"
+
+        elif act == "os.telemetry":
+            tel = self.os_controller.get_telemetry()
+            tel["full_control"] = self._has_full_control()
+            stdout = json.dumps(tel)
+            result = "os telemetry retrieved"
+
+        elif act == "os.processes":
+            stdout = json.dumps(self.os_controller.list_processes(int(args.get("limit", 25))))
+            result = "os processes retrieved"
+
+        elif act == "os.kill":
+            result = self.os_controller.kill_process(int(args["pid"]))
+
+        elif act == "os.launch":
+            pid = self.os_controller.launch_app(str(args.get("command", "")), str(args.get("cwd", task_dir)))
+            stdout = json.dumps({"pid": pid})
+            result = f"launched pid {pid}"
 
         return TaskResult(
             task_id=task.task_id,

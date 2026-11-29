@@ -101,6 +101,125 @@ def generate_swarm_training_dataset(output_path: str) -> List[Dict[str, Any]]:
         }, indent=2)
     })
 
+    # Context-Chaining & Capability-Routing DAG Examples
+    records.append({
+        "instruction": "Analyze device capabilities and construct a parallel context-chained DAG.",
+        "input": (
+            "Connected Devices:\n"
+            "- node-web (cpu_cores=8, tags=['cpu', 'web'], tools=['node', 'npm', 'python'])\n"
+            "- node-gpu (cpu_cores=12, gpu_count=1, tags=['cpu', 'gpu', 'data'], tools=['kaggle', 'python'])\n"
+            "User Request: 'Build a landing website on one device, fetch and analyze a Kaggle CSV dataset on another, and combine the analysis into the site.'"
+        ),
+        "output": json.dumps({
+            "goal_summary": "Parallel website build + Kaggle EDA chained into final integration",
+            "tasks": [
+                {
+                    "step_id": "build_website",
+                    "description": "Generate responsive HTML/CSS/JS website",
+                    "action": "python.exec",
+                    "device_pool": "cpu",
+                    "required_tags": ["web", "cpu"],
+                    "preferred_node": "node-web",
+                    "depends_on": [],
+                    "arguments": {"code": "with open('index.html','w') as f: f.write('<h1>Dashboard</h1>')\nprint('website_ready')"}
+                },
+                {
+                    "step_id": "kaggle_eda",
+                    "description": "Download Kaggle dataset and compute summary statistics",
+                    "action": "python.exec",
+                    "device_pool": "gpu",
+                    "required_tags": ["data", "gpu"],
+                    "preferred_node": "node-gpu",
+                    "depends_on": [],
+                    "arguments": {"code": "import json\nprint(json.dumps({'rows': 1000, 'mean': 42.5}))"}
+                },
+                {
+                    "step_id": "integrate_dashboard",
+                    "description": "Chain Kaggle EDA output into website",
+                    "action": "python.exec",
+                    "device_pool": "cpu",
+                    "required_tags": ["web", "cpu"],
+                    "preferred_node": "node-web",
+                    "depends_on": ["build_website", "kaggle_eda"],
+                    "arguments": {"code": "import os, json\nctx = json.loads(os.environ.get('SHAC_UPSTREAM_CONTEXT', '{}'))\nprint('Integrated:', list(ctx.keys()))"}
+                }
+            ]
+        }, indent=2)
+    })
+
+    # Platform Decision Selection (Windows vs Linux, CPU vs GPU, Resource Mutex)
+    records.append({
+        "instruction": "Select the optimal platform and device pool for each task and prevent resource collisions.",
+        "input": (
+            "Connected Devices:\n"
+            "- win-dev (os='windows', cpu_cores=8, gpu_count=0, tags=['cpu', 'web'], tools=['node', 'npm', 'git'])\n"
+            "- linux-gpu (os='linux', cpu_cores=16, gpu_count=1, tags=['cpu', 'gpu', 'data'], tools=['python', 'docker', 'nvidia-smi'])\n"
+            "User Request: 'Train a small PyTorch classifier on GPU, build a Node.js frontend, and deploy both to the shared staging repo.'"
+        ),
+        "output": json.dumps({
+            "goal_summary": "Platform-aware GPU training + Node.js frontend + serialized staging deploy",
+            "tasks": [
+                {
+                    "step_id": "train_classifier",
+                    "description": "Train PyTorch classifier on Linux GPU node",
+                    "action": "python.exec",
+                    "device_pool": "gpu",
+                    "required_tags": ["gpu", "data"],
+                    "preferred_node": "linux-gpu",
+                    "depends_on": [],
+                    "resource_key": None,
+                    "arguments": {"code": "import json\nprint(json.dumps({'accuracy': 0.94, 'device': 'cuda'}))"}
+                },
+                {
+                    "step_id": "build_frontend",
+                    "description": "Build Node.js frontend on Windows dev node",
+                    "action": "python.exec",
+                    "device_pool": "cpu",
+                    "required_tags": ["web", "cpu"],
+                    "preferred_node": "win-dev",
+                    "depends_on": [],
+                    "resource_key": None,
+                    "arguments": {"code": "import os, json\nprint(json.dumps({'port': os.environ.get('SHAC_PORT'), 'status': 'built'}))"}
+                },
+                {
+                    "step_id": "deploy_staging",
+                    "description": "Combine trained model metrics and frontend into staging",
+                    "action": "python.exec",
+                    "device_pool": "cpu",
+                    "required_tags": ["cpu"],
+                    "preferred_node": "linux-gpu",
+                    "depends_on": ["train_classifier", "build_frontend"],
+                    "resource_key": "repo:staging",
+                    "arguments": {"code": "import os, json\nctx = json.loads(os.environ.get('SHAC_UPSTREAM_CONTEXT', '{}'))\nprint('Deployed:', sorted(ctx.keys()))"}
+                }
+            ]
+        }, indent=2)
+    })
+
+    # Self-Healing Error Recovery Loop
+    records.append({
+        "instruction": "Repair a failed swarm step given its stderr output while preserving step_id and dependencies.",
+        "input": (
+            "Failed Step: step_id='kaggle_eda', action='python.exec'\n"
+            "Original Code: \"import pandas as pd\\nprint(pd.DataFrame({'a':[1,2]}).describe().to_json())\"\n"
+            "Stderr: \"ModuleNotFoundError: No module named 'pandas'\""
+        ),
+        "output": json.dumps({
+            "step_id": "kaggle_eda",
+            "action": "python.exec",
+            "device_pool": "cpu",
+            "repair_reason": "Install missing pandas dependency before running EDA script",
+            "arguments": {
+                "code": (
+                    "import subprocess, sys\n"
+                    "subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'pandas'])\n"
+                    "import pandas as pd\n"
+                    "print(pd.DataFrame({'a': [1, 2]}).describe().to_json())"
+                )
+            }
+        }, indent=2)
+    })
+
     # -------------------------------------------------------------
     # 2. Anti-Over-Refusal Sysadmin Scripts (Legitimate Automation)
     # -------------------------------------------------------------
@@ -196,12 +315,12 @@ def run_qlora_training(
         device = "cuda" if torch.cuda.is_available() else "cpu"
         print(f"[PyTorch] Using device: {device}")
 
-        # 1. 4-bit Quantization Config
+        # 1. 4-bit Quantization Config (fp16 compute matches Turing/GTX 1650)
         bnb_config = BitsAndBytesConfig(
             load_in_4bit=True,
             bnb_4bit_quant_type="nf4",
             bnb_4bit_use_double_quant=True,
-            bnb_4bit_compute_dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32
+            bnb_4bit_compute_dtype=torch.float16 if torch.cuda.is_available() else torch.float32
         )
 
         # 2. Load Tokenizer & Model
@@ -218,7 +337,7 @@ def run_qlora_training(
 
         model = prepare_model_for_kbit_training(model)
 
-        # 3. LoRA Configuration
+        # 3. LoRA Configuration (passed once to SFTTrainer to avoid double-wrapping)
         peft_config = LoraConfig(
             r=16,
             lora_alpha=32,
@@ -227,14 +346,26 @@ def run_qlora_training(
             bias="none",
             task_type="CAUSAL_LM"
         )
-        model = get_peft_model(model, peft_config)
-        model.print_trainable_parameters()
 
         # 4. Load Dataset
         dataset = load_dataset("json", data_files=dataset_path, split="train")
 
-        def formatting_func(example):
-            return f"<|im_start|>system\n{SWARM_SYSTEM_PROMPT}<|im_end|>\n<|im_start|>user\n{example['instruction']}\n{example.get('input', '')}<|im_end|>\n<|im_start|>assistant\n{example['output']}<|im_end|>"
+        def formatting_func(examples):
+            instructions = examples["instruction"]
+            inputs = examples.get("input", [""] * len(instructions))
+            outputs = examples["output"]
+            if isinstance(instructions, str):
+                return [
+                    f"<|im_start|>system\n{SWARM_SYSTEM_PROMPT}<|im_end|>\n"
+                    f"<|im_start|>user\n{instructions}\n{inputs}<|im_end|>\n"
+                    f"<|im_start|>assistant\n{outputs}<|im_end|>"
+                ]
+            return [
+                f"<|im_start|>system\n{SWARM_SYSTEM_PROMPT}<|im_end|>\n"
+                f"<|im_start|>user\n{inst}\n{inp}<|im_end|>\n"
+                f"<|im_start|>assistant\n{out}<|im_end|>"
+                for inst, inp, out in zip(instructions, inputs, outputs)
+            ]
 
         # 5. Training Arguments
         training_args = TrainingArguments(
@@ -283,7 +414,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     output_path = os.path.abspath(args.output)
-    generate_swarm_training_dataset(output_path)
+    if args.prepare_data or args.train:
+        generate_swarm_training_dataset(output_path)
 
     if args.train:
         run_qlora_training(output_path)

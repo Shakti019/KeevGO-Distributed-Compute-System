@@ -30,6 +30,7 @@ class Sidebar(QFrame):
             ("Swarm Fleet && Gateway", 0),
             ("Distributed Compute Studio", 1),
             ("Audit && Console Logs", 2),
+            ("Multi-Screen Wall", 3),
         ]
 
         for text, index in nav_items:

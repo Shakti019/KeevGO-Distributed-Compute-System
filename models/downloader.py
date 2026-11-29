@@ -10,7 +10,17 @@ import requests
 try:
     from PyQt6.QtCore import QThread, pyqtSignal
 except ImportError:
-    from PyQt5.QtCore import QThread, pyqtSignal
+    try:
+        from PyQt5.QtCore import QThread, pyqtSignal
+    except ImportError:
+        import threading
+
+        class QThread(threading.Thread):
+            def __init__(self, parent=None):
+                super().__init__(daemon=True)
+
+        def pyqtSignal(*_args, **_kwargs):  # type: ignore
+            return None
 from models.catalog import ModelInfo
 
 

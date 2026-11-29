@@ -11,7 +11,17 @@ from typing import Dict, Any, Optional
 try:
     from PyQt6.QtCore import QThread, pyqtSignal
 except ImportError:
-    from PyQt5.QtCore import QThread, pyqtSignal
+    try:
+        from PyQt5.QtCore import QThread, pyqtSignal
+    except ImportError:
+        import threading
+
+        class QThread(threading.Thread):
+            def __init__(self, parent=None):
+                super().__init__(daemon=True)
+
+        def pyqtSignal(*_args, **_kwargs):  # type: ignore
+            return None
 
 # In-memory model cache
 _LOADED_LLM_CACHE: Dict[str, Any] = {}

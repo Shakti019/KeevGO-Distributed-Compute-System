@@ -14,6 +14,14 @@ from typing import Any, Callable, Dict, Optional
 
 
 GPU_ACTIONS = frozenset({"llm.infer", "ai.inference", "gpu.exec", "gpu.infer"})
+MEDIA_ACTIONS = frozenset({
+    "screen.start", "screen.stop", "screen.frame", "screen.mirror",
+    "input.start", "input.stop", "input.mouse", "input.key",
+})
+IO_ACTIONS = frozenset({
+    "file.create", "file.write", "file.read", "file.delete", "file.list",
+    "dir.create", "git.clone", "http.fetch", "browser.search", "browser.open",
+})
 
 
 @dataclass
@@ -187,11 +195,15 @@ class BaseComputePipeline(ComputePipelineInterface):
         self,
         cpu_workers: Optional[int] = None,
         gpu_workers: Optional[int] = None,
+        io_workers: int = 8,
+        media_workers: int = 4,
         max_queue_size: int = 128,
     ):
         self.hardware = HardwareProfile.detect()
         self.cpu_workers = cpu_workers or max(2, min(32, self.hardware.cpu_cores * 2))
         self.gpu_workers = gpu_workers or max(1, self.hardware.gpu_count)
+        self.io_workers = max(2, io_workers)
+        self.media_workers = max(2, media_workers)
         self.task_queue: Queue[TaskRequest] = Queue(maxsize=max(1, max_queue_size))
         self.cpu_pool = ThreadPoolExecutor(
             max_workers=self.cpu_workers,
@@ -200,6 +212,14 @@ class BaseComputePipeline(ComputePipelineInterface):
         self.gpu_pool = ThreadPoolExecutor(
             max_workers=self.gpu_workers,
             thread_name_prefix="shac-gpu",
+        )
+        self.io_pool = ThreadPoolExecutor(
+            max_workers=self.io_workers,
+            thread_name_prefix="shac-io",
+        )
+        self.media_pool = ThreadPoolExecutor(
+            max_workers=self.media_workers,
+            thread_name_prefix="shac-media",
         )
         self._lock = threading.Lock()
         self._submitted = 0
@@ -213,6 +233,15 @@ class BaseComputePipeline(ComputePipelineInterface):
         if task.device == "cpu":
             return False
         return task.action in GPU_ACTIONS
+
+    def select_pool(self, task: TaskRequest) -> tuple[str, ThreadPoolExecutor]:
+        if task.action in MEDIA_ACTIONS:
+            return "media", self.media_pool
+        if self.is_gpu_task(task):
+            return "gpu", self.gpu_pool
+        if task.action in IO_ACTIONS:
+            return "io", self.io_pool
+        return "cpu", self.cpu_pool
 
     def submit(
         self,
@@ -228,8 +257,7 @@ class BaseComputePipeline(ComputePipelineInterface):
                 self._rejected += 1
             raise RuntimeError("Compute pipeline task queue is full.") from exc
 
-        use_gpu = self.is_gpu_task(task)
-        pool = self.gpu_pool if use_gpu else self.cpu_pool
+        exec_kind, pool = self.select_pool(task)
         with self._lock:
             self._submitted += 1
 
@@ -239,7 +267,7 @@ class BaseComputePipeline(ComputePipelineInterface):
             except Exception:
                 pass
             result = self.execute_task(task)
-            result.executor = "gpu" if use_gpu else "cpu"
+            result.executor = exec_kind
             if not result.sha256:
                 result.sha256 = PipelineSecurity.sha256_hex(
                     (result.stdout + result.stderr + result.result).encode("utf-8", errors="replace")
@@ -260,6 +288,8 @@ class BaseComputePipeline(ComputePipelineInterface):
                 "gpu_names": list(self.hardware.gpu_names),
                 "cpu_workers": self.cpu_workers,
                 "gpu_workers": self.gpu_workers,
+                "io_workers": self.io_workers,
+                "media_workers": self.media_workers,
                 "queued": self.task_queue.qsize(),
                 "submitted": self._submitted,
                 "completed": self._completed,
@@ -270,3 +300,5 @@ class BaseComputePipeline(ComputePipelineInterface):
         self._closed = True
         self.cpu_pool.shutdown(wait=wait)
         self.gpu_pool.shutdown(wait=wait)
+        self.io_pool.shutdown(wait=wait)
+        self.media_pool.shutdown(wait=wait)

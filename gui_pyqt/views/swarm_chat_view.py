@@ -690,16 +690,19 @@ class SwarmAgentChatView(QWidget):
                 self.on_node_response(target, step_id, output)
             else:
                 # Dispatch actual generated code to the connected remote node
-                self.bridge.send_task(target, "custom.script", {"code": code, "step_id": step_id})
-                self._append_node_status(target, f"Dispatched Step {st['step']} (custom.script)...")
+                self.bridge.send_task(target, "python.exec", {"code": code, "step_id": step_id})
+                self._append_node_status(target, f"Dispatched Step {st['step']} (python.exec)...")
 
     def on_node_response(self, node_id: str, step_id: str, stdout: str):
-        self.collected_results[node_id] = stdout
-        self._append_node_status(node_id, f"Completed: {stdout[:160]}")
+        if not self.current_plan:
+            return
+        result_key = f"{node_id}:{step_id}" if step_id else node_id
+        self.collected_results[result_key] = stdout
+        self._append_node_status(node_id, f"Completed ({step_id or 'task'}): {stdout[:160]}")
 
         # Check if all targets finished
-        target_count = len(self.current_plan["subtasks"] if self.current_plan else 1)
-        if len(self.collected_results) >= target_count:
+        target_count = len(self.current_plan.get("subtasks", []))
+        if target_count > 0 and len(self.collected_results) >= target_count:
             self._merge_and_present_results()
 
     def _merge_and_present_results(self):

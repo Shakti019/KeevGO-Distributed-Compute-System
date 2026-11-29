@@ -5,7 +5,82 @@
       "credential": "qRD332O2pw8A6z7MlcZiwgSpAQ3R9KZMnP6e3HGTy3M",
       "transport_type": "auto",
       "endpoint": "10.133.123.81:8765"
+    },
+    {
+      "channel_id": "SWARM-CB8BE281",
+      "credential": "2i45XKy9e1R3JmpW2EoJaQL9oPsIsvv7Ug99k5pnki4",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.102:8765"
+    },
+    {
+      "channel_id": "SWARM-50A57405",
+      "credential": "PFY4tyx6cbyDE1IgM8J4dep3vAX_b9NRsM_Yu4FUyjs",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.102:8765"
+    },
+    {
+      "channel_id": "SWARM-3462A3C3",
+      "credential": "SF1wrKSH_gxYbx80rRhRnsP1RO_gd2qHR0aDYqavEBY",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.102:8765"
+    },
+    {
+      "channel_id": "SWARM-84B77866",
+      "credential": "Hd_UaWvydE4DWtRBmsXcNfGQ4-OijCmrAYWn8S6XxPw",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.102:8765"
+    },
+    {
+      "channel_id": "SWARM-340B9D43",
+      "credential": "Rpdm60UObYG3PU6ivbZUmOgiedGCHR27B40-tAE6GCw",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.102:8765"
     }
   ],
-  "approved_nodes": []
+  "approved_nodes": [
+    [
+      "SWARM-340B9D43",
+      "sh"
+    ],
+    [
+      "SWARM-84B77866",
+      "Dhananjay"
+    ],
+    [
+      "SWARM-50A57405",
+      "Dhananjay"
+    ],
+    [
+      "SWARM-84B77866",
+      "shiva"
+    ],
+    [
+      "SWARM-340B9D43",
+      "shiva"
+    ],
+    [
+      "SWARM-340B9D43",
+      "dk"
+    ],
+    [
+      "SWARM-3462A3C3",
+      "dhananjay"
+    ],
+    [
+      "SWARM-3462A3C3",
+      "shivaphone"
+    ],
+    [
+      "SWARM-3462A3C3",
+      "Shivanand"
+    ],
+    [
+      "SWARM-340B9D43",
+      "shiv"
+    ],
+    [
+      "SWARM-50A57405",
+      "Shivanand"
+    ]
+  ]
 }

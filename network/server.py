@@ -2,6 +2,7 @@ import asyncio
 import json
 import secrets
 import sys
+import threading
 import time
 import uuid
 import hashlib
@@ -44,6 +45,7 @@ class SHACServer:
         self.advertise_host = advertise_host or host
         self.transport_type = transport_type
         self.admin_token_digest = self._digest(admin_token) if admin_token else None
+        self._state_lock = threading.RLock()
         self.server = None
         self.channels = {}
         self.sessions = set()
@@ -101,6 +103,10 @@ class SHACServer:
         except Exception:
             pass
 
+    def get_state_snapshot(self):
+        with self._state_lock:
+            return list(self.sessions), dict(self.pending)
+
     def _notify_state_change(self):
         if callable(self.on_state_change):
             try:
@@ -142,7 +148,8 @@ class SHACServer:
             host=bind_host, 
             port=self.port,
             family=socket.AF_INET,
-            reuse_address=True
+            reuse_address=True,
+            limit=512 * 1024,
         )
         self.port = self.server.sockets[0].getsockname()[1]
         self._heartbeat_task = asyncio.create_task(self._heartbeat_loop())
@@ -294,7 +301,12 @@ class SHACServer:
         self._notify_state_change()
         try:
             while True:
-                line = await reader.readline()
+                try:
+                    line = await reader.readline()
+                except (asyncio.LimitOverrunError, ValueError) as error:
+                    print(f"[SERVER] Oversized frame from {address}: {error}", flush=True)
+                    await session.send(make_message("error", {"error": "Message exceeds the maximum frame size."}))
+                    break
                 if not line:
                     break
                 try:

@@ -50,6 +50,7 @@ from gui_pyqt.views.tasks_view import TasksView
 from gui_pyqt.views.logs_view import LogsView
 from gui_pyqt.views.skills_view import SkillsView
 from gui_pyqt.views.models_view import ModelsView
+from gui_pyqt.views.screen_wall_view import ScreenWallView
 
 
 class SHACMainWindow(QMainWindow):
@@ -116,12 +117,14 @@ class SHACMainWindow(QMainWindow):
         self.models_view = ModelsView(self.bridge, tasks_view=self.tasks_view, skills_view=self.skills_view)
         self.logs_view = LogsView()
         self.logs_view.parent_app = self
+        self.screen_wall_view = ScreenWallView(self.bridge)
 
-        # Clean 3-Pillar Unified Architecture (Zero scattered views, zero feature loss)
+        # Clean 4-Pillar Unified Architecture (Zero scattered views, zero feature loss)
         # Note: self.tasks_view and self.skills_view are embedded directly in models_view.workload_stack.
         self.stacked_pages.addWidget(self.dashboard_view)    # Index 0: Swarm Fleet & Gateway Control Plane
         self.stacked_pages.addWidget(self.models_view)       # Index 1: Distributed Compute Studio (AI Models, Task Dispatcher, 200+ Skills)
         self.stacked_pages.addWidget(self.logs_view)         # Index 2: Realtime Audit & Console Logs
+        self.stacked_pages.addWidget(self.screen_wall_view)  # Index 3: Multi-Device Live Screen Wall & Control
 
         body_layout.addWidget(self.stacked_pages)
         app_layout.addWidget(body_widget)
@@ -288,6 +291,7 @@ class SHACMainWindow(QMainWindow):
 
         self.header.update_status(running, endpoint)
         self.dashboard_view.update_state(state)
+        self.screen_wall_view.update_nodes(state.get("active_nodes", []))
         
         active = state.get("active_nodes", [])
         pending = state.get("pending_nodes", [])

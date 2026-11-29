@@ -435,7 +435,19 @@ class DashboardView(QWidget):
         self.lbl_active_badge.setText(f"{len(active)} CONNECTED")
         self.lbl_topo_replicas.setText(f"SWARM REPLICAS: {len(active)} CONNECTED")
 
-        # 1. Update Pending Table
+        # 1. Update Pending Table (only rebuild when list actually changes)
+        pending_sig = [(n.get("id"), n.get("name"), n.get("addr")) for n in pending]
+        if pending_sig != getattr(self, "_last_pending_sig", None):
+            self._last_pending_sig = pending_sig
+            self._rebuild_pending_table(pending)
+
+        # 2. Update Fleet Table (only rebuild when list actually changes)
+        active_sig = [(n.get("id"), n.get("name"), n.get("addr")) for n in active]
+        if active_sig != getattr(self, "_last_active_sig", None):
+            self._last_active_sig = active_sig
+            self._rebuild_fleet_table(active)
+
+    def _rebuild_pending_table(self, pending: list):
         if not pending:
             self.pending_stack.setCurrentIndex(0)
             self.pending_stack.setMinimumHeight(88)
@@ -504,7 +516,7 @@ class DashboardView(QWidget):
 
                 self.pending_table.setCellWidget(r, 3, w_act)
 
-        # 2. Update Active Fleet Table
+    def _rebuild_fleet_table(self, active: list):
         if not active:
             self.fleet_stack.setCurrentIndex(0)
             self.fleet_stack.setMinimumHeight(88)
@@ -580,6 +592,13 @@ class DashboardView(QWidget):
                 btn_mirror.setMinimumWidth(115)
                 btn_mirror.clicked.connect(lambda checked, n_id=nid, n_addr=addr: self._open_screen_mirror(n_id, n_addr))
                 tl.addWidget(btn_mirror)
+
+                btn_tab = QPushButton("Push Control Tab")
+                btn_tab.setObjectName("primaryButton")
+                btn_tab.setMinimumHeight(28)
+                btn_tab.setMinimumWidth(120)
+                btn_tab.clicked.connect(lambda checked, n_id=nid: self.bridge.deploy_device_tab(n_id))
+                tl.addWidget(btn_tab)
 
                 self.fleet_table.setCellWidget(r, 3, tw)
 

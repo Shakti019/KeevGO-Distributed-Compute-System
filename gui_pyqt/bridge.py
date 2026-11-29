@@ -17,6 +17,7 @@ class SwarmBridge(QObject):
     state_updated = pyqtSignal(dict)           # state metadata dictionary
     node_requested = pyqtSignal(str, str)      # (node_id, address)
     task_response_received = pyqtSignal(dict)  # task result dict
+    _state_sync_requested = pyqtSignal()       # thread-safe trigger from asyncio thread
 
     def __init__(self):
         super().__init__()
@@ -28,6 +29,7 @@ class SwarmBridge(QObject):
         self.admin_token = None
         self.admin_authenticated = False
         self.server_running = False
+        self._state_sync_requested.connect(self.emit_state)
 
         self.poll_timer = QTimer()
         self.poll_timer.setInterval(1000)
@@ -67,7 +69,7 @@ class SwarmBridge(QObject):
                     transport_type=mode,
                     admin_token=self.admin_token
                 )
-                self.server.on_state_change = self.emit_state
+                self.server.on_state_change = lambda: self._state_sync_requested.emit()
                 self.server.on_log_emitted = lambda level, msg: self.log_emitted.emit(level, msg)
                 self.server.on_chat_received = lambda sender, text: self.log_emitted.emit("CHAT", f"{sender}: {text}")
                 self.server.on_task_response = lambda resp: self.task_response_received.emit(resp)
@@ -166,6 +168,37 @@ class SwarmBridge(QObject):
         )
         self.log_emitted.emit("INFO", f"Dispatched task '{action}' ({params}) to target '{target_node}'")
 
+    def deploy_device_tab(self, target_node: str):
+        """Transfer worker/device_agent_tab.py, os_controller.py, and KeevGO logo assets to a connected device."""
+        import os
+        from worker.app_deployer import AppDeployer
+
+        root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        bundle_files = [
+            ("device_agent_tab.py", os.path.join(root_dir, "worker", "device_agent_tab.py")),
+            ("os_controller.py", os.path.join(root_dir, "worker", "os_controller.py")),
+            ("icon.ico", os.path.join(root_dir, "assets", "icon.ico")),
+            ("icon.png", os.path.join(root_dir, "assets", "icon.png")),
+        ]
+        tab_path = bundle_files[0][1]
+        if not os.path.isfile(tab_path):
+            self.log_emitted.emit("ERROR", f"Device agent tab not found: {tab_path}")
+            return
+
+        deployer = AppDeployer()
+        for entry_name, src_path in bundle_files:
+            if os.path.isfile(src_path):
+                for ch in deployer.build_deploy_chunks("device_agent", entry_name, src_path):
+                    self.send_task(target_node, "app.deploy_chunk", ch)
+
+        ep = f"{self.server.advertise_host}:{self.server.port}" if self.server else "Master Gateway"
+        self.send_task(
+            target_node,
+            "app.launch",
+            {"app_name": "device_agent", "filename": "device_agent_tab.py", "endpoint": ep},
+        )
+        self.log_emitted.emit("SUCCESS", f"Deployed & launched Device Agent Tab on '{target_node}'")
+
     def send_chat(self, text: str):
         if self.server and self.loop:
             ch_id = self.channel.channel_id if self.channel else self.server.active_channel_id
@@ -177,8 +210,12 @@ class SwarmBridge(QObject):
         pending_nodes = []
         try:
             if self.server:
-                # Thread-safe snapshot copy of active sessions
-                sessions_snapshot = list(getattr(self.server, 'sessions', []))
+                # Thread-safe snapshot copy of active sessions and pending requests
+                if hasattr(self.server, 'get_state_snapshot'):
+                    sessions_snapshot, pending_snapshot = self.server.get_state_snapshot()
+                else:
+                    sessions_snapshot = list(getattr(self.server, 'sessions', []))
+                    pending_snapshot = dict(getattr(self.server, 'pending', {}))
                 for session in sessions_snapshot:
                     if getattr(session, 'accepted', False):
                         peer = ("127.0.0.1", 0)
@@ -197,8 +234,7 @@ class SwarmBridge(QObject):
                             "capabilities": getattr(session, 'capabilities', {}) or {},
                         })
 
-                # Thread-safe snapshot copy of pending requests
-                pending_snapshot = dict(getattr(self.server, 'pending', {}))
+                # Pending requests snapshot already captured atomically above
                 for req_id, req in pending_snapshot.items():
                     req_session = req.get("session")
                     peer_str = ""
