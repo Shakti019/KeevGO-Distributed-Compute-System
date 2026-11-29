@@ -314,8 +314,11 @@ def main():
 
     # 4. Ultra-Crisp Native ClearType Enterprise Typography (Zero Blur)
     from PyQt6.QtGui import QFontDatabase
-    db = QFontDatabase()
-    available = db.families()
+    try:
+        available = QFontDatabase.families()
+    except Exception:
+        db = QFontDatabase()
+        available = db.families()
     
     chosen_family = "Segoe UI Variable Text"
     for fam in ["SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI", "Arial"]:
