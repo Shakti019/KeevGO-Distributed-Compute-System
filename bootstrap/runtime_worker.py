@@ -550,9 +550,15 @@ class ParallelComputePipeline(BaseComputePipeline):
 
         elif act == "app.launch":
             try:
+                app_name = str(args.get("app_name", "device_agent"))
+                fname = str(args.get("filename", "device_agent_tab.py"))
+                target_file = os.path.join(self.app_receiver._safe_app_dir(app_name), os.path.basename(fname))
+                deadline = time.monotonic() + 5.0
+                while not os.path.isfile(target_file) and time.monotonic() < deadline:
+                    time.sleep(0.05)
                 pid = self.app_receiver.launch_app(
-                    str(args.get("app_name", "device_agent")),
-                    str(args.get("filename", "device_agent_tab.py")),
+                    app_name,
+                    fname,
                     args.get("extra_args") or [str(args.get("endpoint", "Master Gateway")), self.control_state_file],
                 )
                 stdout = json.dumps({"pid": pid})

@@ -65,7 +65,7 @@ class BootstrapGenerator:
         script_token = base64.b64encode(compressed_bytes).decode("ascii")
         return (
             'python -c "import base64,lzma;'
-            f'exec(lzma.decompress(base64.b64decode(\'{script_token}\')))"'
+            f'_c=lzma.decompress(base64.b64decode(\'{script_token}\'));exec(_c)"'
         )
 
     def _encoded_invitation(self):
@@ -108,17 +108,33 @@ try:
     def_name = "node-" + socket.gethostname().split(".")[0]
 except Exception:
     def_name = "node-worker"
-node_name = def_name
-if sys.stdin and hasattr(sys.stdin, "isatty") and sys.stdin.isatty():
-    sys.stdout.write("Node [" + def_name + "]: ")
-    sys.stdout.flush()
+node_name = sys.argv[2] if len(sys.argv) > 2 else def_name
+_app_dir = os.path.join(os.getcwd(), ".shac_apps")
+_ctrl_file = os.path.join(_app_dir, "control_state.json")
+_ev_log = os.path.join(_app_dir, "agent_events.log")
+_st_file = os.path.join(_app_dir, "worker_status.json")
+os.makedirs(_app_dir, exist_ok=True)
+def _w_ctrl(d):
     try:
-        in_name = sys.stdin.readline().strip()
-        if in_name:
-            node_name = in_name
-    except Exception:
-        pass
-print("[SHAC] " + node_name)
+        with open(_ctrl_file, "w", encoding="utf-8") as cf: json.dump(d, cf)
+    except Exception: pass
+
+if "--bg" not in sys.argv and os.environ.get("SHAC_FG") != "1" and "_c" in globals():
+    if sys.stdin and sys.stdin.isatty():
+        n = input(f"Node [{def_name}]: ").strip()
+        if n: node_name = n
+        fc = input("Full control? (y/n): ").strip().lower() in ("y", "yes")
+        _w_ctrl({"full_control": fc, "node_name": node_name})
+    dp = os.path.join(_app_dir, "worker_daemon.py")
+    with open(dp, "wb") as df: df.write(_c if isinstance(_c, bytes) else _c.encode())
+    pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    exe = pyw if os.name == "nt" and os.path.isfile(pyw) else sys.executable
+    kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "close_fds": True}
+    if os.name == "nt": kw["creationflags"] = 0x8000208
+    else: kw["start_new_session"] = True
+    subprocess.Popen([exe, dp, "--bg", node_name], **kw)
+    print(f"[SHAC] {node_name} OK")
+    sys.exit(0)
 
 def _detect_gpu_count():
     if shutil.which("nvidia-smi"):
@@ -133,44 +149,34 @@ def _detect_gpu_count():
 cpu_workers = max(2, min(32, (os.cpu_count() or 2) * 2))
 gpu_count = _detect_gpu_count()
 gpu_workers = max(1, gpu_count)
-print(f"[SHAC] Pools: CPU={cpu_workers} GPU={gpu_count}/{gpu_workers}")
+
+def _pkt(t, p=None, r=None):
+    return {"version": 1, "type": t, "request_id": r or uuid.uuid4().hex, "payload": p or {}}
 
 def _sha256_hex(text):
     return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
 
 def _sign_hmac(secret, payload):
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hmac.new(secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+    return hmac.new(secret.encode("utf-8"), json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8"), hashlib.sha256).hexdigest()
 
 def _connect_socket():
     sock = socket.create_connection((host, int(port)), timeout=15)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
     sock.settimeout(None)
     if invitation.get("tls"):
         ctx = ssl.create_default_context()
         if not invitation.get("tls_verify", False):
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
+            ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
         sock = ctx.wrap_socket(sock, server_hostname=host)
     return sock
 
 _master_ok = None
 
 while True:
-    request_id = uuid.uuid4().hex
-    join_payload = {
-        "channel_id": invitation["channel_id"],
-        "credential": invitation["credential"],
-        "node_name": node_name,
-    }
-    join_payload["hmac_sha256"] = _sign_hmac(invitation["credential"], join_payload)
-    message = {
-        "version": 1,
-        "type": "join_request",
-        "request_id": request_id,
-        "payload": join_payload,
-    }
+    jp = {"channel_id": invitation["channel_id"], "credential": invitation["credential"], "node_name": node_name}
+    jp["hmac_sha256"] = _sign_hmac(invitation["credential"], jp)
+    message = _pkt("join_request", jp)
 
-    print("\\n[SHAC] Connecting " + ep + (" (TLS)" if invitation.get("tls") else "") + "...")
     try:
         with _connect_socket() as conn:
             send_lock = threading.Lock()
@@ -188,17 +194,10 @@ while True:
                     event = json.loads(line)
                     event_type = event.get("type")
                     payload = event.get("payload", {})
-                    if event_type == "join_pending":
-                        print("[SHAC] Pending...")
-                    elif event_type == "join_accepted":
-                        accepted = True
-                        print("[SHAC] Connected.")
-                        break
-                    elif event_type == "join_rejected":
-                        print("[SHAC] Rejected")
-                        break
-                    elif event_type == "ping":
-                        _send_json({"version": 1, "type": "pong", "request_id": event.get("request_id"), "payload": {}})
+                    if event_type == "join_pending": pass
+                    elif event_type == "join_accepted": accepted = True; break
+                    elif event_type == "join_rejected": break
+                    elif event_type == "ping": _send_json(_pkt("pong", {}, event.get("request_id")))
 
                 if not accepted:
                     time.sleep(3)
@@ -210,26 +209,30 @@ while True:
                 gpu_pool = TPE(max_workers=gpu_workers)
                 media_pool = TPE(max_workers=4)
                 _app_bufs = {}
-                _app_dir = os.path.join(os.getcwd(), ".shac_apps")
-                _ctrl_file = os.path.join(_app_dir, "control_state.json")
-                _ev_log = os.path.join(_app_dir, "agent_events.log")
-                os.makedirs(_app_dir, exist_ok=True)
+                _app_lock = threading.Lock()
+
+                def _read_ctrl():
+                    try:
+                        with open(_ctrl_file, "r", encoding="utf-8") as cf: return json.load(cf)
+                    except Exception: return {}
+
+                if _read_ctrl().get("disconnect"): _w_ctrl({"full_control": _has_fc(), "node_name": node_name})
 
                 def _has_fc():
-                    try:
-                        with open(_ctrl_file, "r", encoding="utf-8") as cf: return bool(json.load(cf).get("full_control"))
-                    except Exception: return False
+                    return bool(_read_ctrl().get("full_control"))
 
                 def _log_ev(msg):
                     try:
                         with open(_ev_log, "a", encoding="utf-8") as lf: lf.write(f"[{time.strftime('%H:%M:%S')}] {msg}\\n")
                     except Exception: pass
 
-                if not _has_fc() and _master_ok is None and sys.stdin and sys.stdin.isatty():
-                    _master_ok = input("\\n[SHAC] Allow Master FULL control? (y/n): ").strip().lower() in ("y", "yes")
-                    if _master_ok:
-                        with open(_ctrl_file, "w", encoding="utf-8") as cf: json.dump({"full_control": True, "node_name": node_name}, cf)
-                _log_ev("Connected")
+                def _write_st(ok, act=""):
+                    try:
+                        with open(_st_file, "w", encoding="utf-8") as sf: json.dump({"connected": ok, "endpoint": ep, "node_name": node_name, "last_action": act, "cpu_workers": cpu_workers, "gpu_workers": gpu_workers, "updated_at": time.time()}, sf)
+                    except Exception: pass
+
+                _log_ev("Connected to " + ep)
+                _write_st(True, "connected")
 
                 def _task_workspace(tid):
                     safe = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in str(tid))[:48] or "task"
@@ -253,29 +256,23 @@ while True:
                     else:
                         try:
                             if act in ("shell.exec", "cmd.run", "powershell.run", "bash.run"):
-                                res = subprocess.run(str(args.get("command", "")), shell=True, cwd=task_dir, capture_output=True, text=True, timeout=int(args.get("timeout", 120)))
-                                stdout, stderr, result = res.stdout, res.stderr, "exit code: " + str(res.returncode)
+                                r = subprocess.run(str(args.get("command", "")), shell=True, cwd=task_dir, capture_output=True, text=True, timeout=int(args.get("timeout", 120)))
+                                stdout, stderr, result = r.stdout, r.stderr, f"rc:{r.returncode}"
                             elif act == "git.clone":
                                 t = str(args.get("target_dir", "")).strip()
                                 r = subprocess.run(["git", "clone", str(args.get("repo_url", "")).strip()] + ([t] if t else []), cwd=task_dir, capture_output=True, text=True, timeout=180)
-                                stdout, stderr, result = r.stdout, r.stderr, "git:" + str(r.returncode)
+                                stdout, stderr, result = r.stdout, r.stderr, f"rc:{r.returncode}"
                             elif act in ("file.create", "file.write"):
                                 fp = str(args.get("path", "file.txt"))
                                 if os.path.dirname(fp): os.makedirs(os.path.dirname(fp), exist_ok=True)
                                 with open(fp, "w", encoding="utf-8") as f: f.write(str(args.get("content", "")))
-                                result = "wrote:" + fp
                             elif act == "file.read":
                                 with open(str(args.get("path", "")), "r", encoding="utf-8") as f: stdout = f.read()
-                                result = "ok"
                             elif act == "file.delete":
                                 fp = str(args.get("path", ""))
-                                if os.path.exists(fp): os.remove(fp); result = "deleted:" + fp
-                                else: result = "missing:" + fp
-                            elif act == "file.list":
-                                stdout, result = "\\n".join(os.listdir(str(args.get("path", ".")))), "ok"
-                            elif act == "dir.create":
-                                os.makedirs(str(args.get("path", "")), exist_ok=True)
-                                result = "ok"
+                                if os.path.exists(fp): os.remove(fp)
+                            elif act == "file.list": stdout = "\\n".join(os.listdir(str(args.get("path", "."))))
+                            elif act == "dir.create": os.makedirs(str(args.get("path", "")), exist_ok=True)
                             elif act in ("python.exec", "custom.script"):
                                 sp = os.path.join(task_dir, "_shac_task.py")
                                 with open(sp, "w", encoding="utf-8") as sf: sf.write(str(args.get("code", "")))
@@ -291,81 +288,60 @@ while True:
                             ram = 0.0
                             try:
                                 import psutil
-                                ram = round(psutil.virtual_memory().total / (1024 ** 3), 2)
-                            except Exception:
-                                pass
+                                ram = round(psutil.virtual_memory().total / 1073741824, 2)
+                            except Exception: pass
                             tools = [t for t in ("python", "node", "npm", "git", "kaggle", "docker") if shutil.which(t)]
                             pkgs = [p for p in ("pandas", "numpy", "torch", "requests") if importlib.util.find_spec(p)]
                             tags = ["cpu"] + (["gpu"] if gpu_count else []) + (["web"] if "node" in tools or "npm" in tools else []) + (["data"] if "kaggle" in tools or "pandas" in pkgs else [])
-                            stdout, result = json.dumps({"node_name": node_name, "os": platform.system().lower(), "cpu_cores": os.cpu_count() or 2, "cpu_workers": cpu_workers, "gpu_count": gpu_count, "gpu_workers": gpu_workers, "ram_gb": ram, "tools": tools, "python_packages": pkgs, "tags": tags}), "ok"
+                            stdout = json.dumps({"node_name": node_name, "os": platform.system().lower(), "cpu_cores": os.cpu_count() or 2, "cpu_workers": cpu_workers, "gpu_count": gpu_count, "gpu_workers": gpu_workers, "ram_gb": ram, "tools": tools, "python_packages": pkgs, "tags": tags})
                         elif act == "system.info":
                             import platform
-                            stdout, result = f"{platform.system()} {platform.release()} Py:{sys.version.split()[0]} CPU:{cpu_workers} GPU:{gpu_workers}", "ok"
+                            stdout = f"{platform.system()} {platform.release()} Py:{sys.version.split()[0]} CPU:{cpu_workers} GPU:{gpu_workers}"
                         elif act in ("browser.search", "browser.open"):
-                            u = "https://www.google.com/search?q=" + quote_plus(str(args.get("query", "")).strip()) if act == "browser.search" else str(args.get("url", "")).strip()
-                            if urlparse(u).scheme not in ("http", "https") or (act == "browser.search" and not str(args.get("query", "")).strip()):
-                                is_approved, result = False, "invalid URL/query"
-                            else:
-                                webbrowser.open(u, new=2)
-                                result = "opened: " + u
+                            q = str(args.get("query", "")).strip()
+                            u = ("https://www.google.com/search?q=" + quote_plus(q)) if act == "browser.search" else str(args.get("url", "")).strip()
+                            if urlparse(u).scheme not in ("http", "https") or (act == "browser.search" and not q): is_approved, result = False, "bad URL"
+                            else: webbrowser.open(u, new=2); result = "ok"
                         elif act in ("llm.infer", "ai.inference"):
-                            prompt = str(args.get("prompt", "")).strip()
+                            p = str(args.get("prompt", "")).strip()
                             try:
-                                import urllib.request
-                                req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=json.dumps({"model": args.get("model", "llama3"), "prompt": prompt, "stream": False}).encode(), headers={"Content-Type": "application/json"})
-                                with urllib.request.urlopen(req, timeout=60) as r:
-                                    stdout, result = json.loads(r.read().decode()).get("response", ""), "ok"
-                            except Exception:
-                                stdout, result = f"[{node_name}] {prompt[:80]}", "ok"
+                                import urllib.request as ur
+                                req = ur.Request("http://127.0.0.1:11434/api/generate", data=json.dumps({"model": args.get("model", "llama3"), "prompt": p, "stream": False}).encode(), headers={"Content-Type": "application/json"})
+                                with ur.urlopen(req, timeout=60) as r: stdout = json.loads(r.read().decode()).get("response", "")
+                            except Exception: stdout = f"[{node_name}] {p[:80]}"
                         elif act == "http.fetch":
                             u = str(args.get("url", "")).strip()
-                            if urlparse(u).scheme not in ("http", "https"):
-                                is_approved, result = False, "bad URL"
+                            if urlparse(u).scheme not in ("http", "https"): is_approved, result = False, "bad URL"
                             else:
-                                import urllib.request
+                                import urllib.request as ur
                                 try:
-                                    with urllib.request.urlopen(u, timeout=15) as r:
-                                        stdout, result = r.read().decode("utf-8", "replace")[:4096], "HTTP " + str(r.status)
-                                except Exception as e:
-                                    stderr, result = str(e), "http failed"
+                                    with ur.urlopen(u, timeout=15) as r: stdout, result = r.read().decode("utf-8", "replace")[:4096], f"HTTP {r.status}"
+                                except Exception as e: stderr, result = str(e), "err"
                         elif act in ("screen.frame", "screen.mirror"):
                             try:
-                                use_hd, max_b64, cap_b64 = bool(args.get("hd", False)), 45000, ""
-                                steps = ((int(args.get("max_width", 1920)), int(args.get("quality", 85))),) if use_hd else ((640, 38), (480, 22))
+                                hd, mx, cap = bool(args.get("hd", False)), 45000, ""
+                                steps = ((1920, 85),) if hd else ((640, 38), (480, 22))
                                 try:
                                     import io as _io
                                     from PIL import ImageGrab as _IG
-                                    _img = _IG.grab().convert("RGB")
-                                    for _mw, _q in steps:
-                                        _r = _img.copy()
-                                        _r.thumbnail((_mw, _mw))
-                                        _buf = _io.BytesIO()
-                                        _r.save(_buf, format="JPEG", quality=_q, optimize=True)
-                                        _b64 = base64.b64encode(_buf.getvalue()).decode("ascii")
-                                        if use_hd or len(_b64) <= max_b64:
-                                            cap_b64, result = _b64, "pil q=" + str(_q)
-                                            break
-                                except Exception:
-                                    pass
-                                if not cap_b64 and os.name == "nt":
-                                    for _mw, _q in steps:
-                                        ps_code = f"Add-Type -A System.Windows.Forms,System.Drawing;$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$s=New-Object Drawing.Bitmap $b.Width,$b.Height;[Drawing.Graphics]::FromImage($s).CopyFromScreen(0,0,0,0,$s.Size);$sc=[Math]::Min(1.0,{_mw}/[double]$b.Width);$tw=[int]($b.Width*$sc);$th=[int]($b.Height*$sc);$d=New-Object Drawing.Bitmap $tw,$th;[Drawing.Graphics]::FromImage($d).DrawImage($s,0,0,$tw,$th);$e=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{{$_.MimeType -eq 'image/jpeg'}};$p=New-Object Drawing.Imaging.EncoderParameters 1;$p.Param[0]=New-Object Drawing.Imaging.EncoderParameter([Drawing.Imaging.Encoder]::Quality,[long]{_q});$m=New-Object IO.MemoryStream;$d.Save($m,$e,$p);[Convert]::ToBase64String($m.ToArray())"
-                                        res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_code], capture_output=True, text=True, timeout=10)
-                                        _b64 = res.stdout.strip()
-                                        if res.returncode == 0 and _b64 and (use_hd or len(_b64) <= max_b64):
-                                            cap_b64, result = _b64, "ps q=" + str(_q)
-                                            break
-                                if not cap_b64:
-                                    is_approved, stderr, result = False, "capture failed/oversized", "frame rejected"
-                                elif use_hd and len(cap_b64) > max_b64:
-                                    fid, parts = uuid.uuid4().hex[:10], [cap_b64[i:i + 36000] for i in range(0, len(cap_b64), 36000)]
-                                    for cidx, part in enumerate(parts):
-                                        _send_json({"version": 1, "type": "task_response", "request_id": uuid.uuid4().hex, "payload": {"task_id": tid, "step_id": args.get("step_id", ""), "action": "screen.frame_chunk", "status": "accepted", "stdout": json.dumps({"frame_id": fid, "idx": cidx, "total": len(parts), "data": part}), "stderr": "", "result": result, "executor": exec_kind, "sha256": _sha256_hex(part)}})
+                                    im = _IG.grab().convert("RGB")
+                                    for mw, q in steps:
+                                        r = im.copy(); r.thumbnail((mw, mw)); b = _io.BytesIO()
+                                        r.save(b, format="JPEG", quality=q, optimize=True)
+                                        s = base64.b64encode(b.getvalue()).decode("ascii")
+                                        if hd or len(s) <= mx: cap = s; break
+                                except Exception: pass
+                                if not cap and os.name == "nt":
+                                    ps = "Add-Type -A System.Windows.Forms,System.Drawing;$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$s=New-Object Drawing.Bitmap $b.Width,$b.Height;[Drawing.Graphics]::FromImage($s).CopyFromScreen(0,0,0,0,$s.Size);$m=New-Object IO.MemoryStream;$s.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg);[Convert]::ToBase64String($m.ToArray())"
+                                    s = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=10).stdout.strip()
+                                    if s and (hd or len(s) <= mx): cap = s
+                                if not cap: is_approved, result = False, "frame err"
+                                elif hd and len(cap) > mx:
+                                    fid, pts = uuid.uuid4().hex[:10], [cap[i:i + 36000] for i in range(0, len(cap), 36000)]
+                                    for ci, pt in enumerate(pts): _send_json(_pkt("task_response", {"task_id": tid, "step_id": args.get("step_id", ""), "action": "screen.frame_chunk", "status": "accepted", "stdout": json.dumps({"frame_id": fid, "idx": ci, "total": len(pts), "data": pt}), "stderr": "", "result": "ok", "executor": exec_kind, "sha256": _sha256_hex(pt)}))
                                     return
-                                else:
-                                    stdout = cap_b64
-                            except Exception as exc:
-                                is_approved, stderr, result = False, str(exc), "frame failed"
+                                else: stdout = cap
+                            except Exception as exc: is_approved, stderr, result = False, str(exc), "err"
                         elif act == "input.mouse" and os.name == "nt":
                             import ctypes
                             u = ctypes.windll.user32
@@ -387,53 +363,55 @@ while True:
                             result = "key:" + ev
                         elif act == "app.deploy_chunk":
                             at, ai, tot = args.get("transfer_id", ""), int(args.get("idx", -1)), int(args.get("total", 0))
-                            ent = _app_bufs.setdefault(at, {})
-                            ent[ai] = args.get("data", "")
-                            if len(ent) >= tot > 0:
-                                ad = os.path.join(os.getcwd(), ".shac_apps", str(args.get("app_name", "app")))
+                            raw_b = None
+                            with _app_lock:
+                                ent = _app_bufs.setdefault(at, {})
+                                ent[ai] = args.get("data", "")
+                                if len(ent) >= tot > 0:
+                                    raw_b = base64.b64decode("".join(ent[i] for i in range(tot)))
+                                    del _app_bufs[at]
+                            if raw_b is not None:
+                                ad = os.path.join(_app_dir, str(args.get("app_name", "app")))
                                 os.makedirs(ad, exist_ok=True)
                                 tp = os.path.join(ad, os.path.basename(str(args.get("filename", "main.py"))))
-                                with open(tp, "wb") as f:
-                                    f.write(base64.b64decode("".join(ent[i] for i in range(tot))))
-                                del _app_bufs[at]
+                                with open(tp, "wb") as f: f.write(raw_b)
                                 stdout, result = tp, "deployed"
                             else:
                                 result = "chunk"
                         elif act == "app.launch":
-                            ad = os.path.join(os.getcwd(), ".shac_apps", str(args.get("app_name", "device_agent")))
+                            ad = os.path.join(_app_dir, str(args.get("app_name", "device_agent")))
                             tp = os.path.join(ad, os.path.basename(str(args.get("filename", "device_agent_tab.py"))))
+                            for _ in range(99):
+                                if os.path.isfile(tp): break
+                                time.sleep(0.05)
                             p = subprocess.Popen([sys.executable, tp, ep, _ctrl_file], cwd=ad, creationflags=(0x208 if os.name == "nt" else 0))
                             stdout, result = str(p.pid), "launched"
                         elif act == "os.telemetry":
                             import platform
                             stdout, result = json.dumps({"node": node_name, "os": platform.system(), "full_control": _has_fc()}), "ok"
 
-                    resp = {
-                        "version": 1,
-                        "type": "task_response",
-                        "request_id": uuid.uuid4().hex,
-                        "payload": {
-                            "task_id": tid,
-                            "step_id": args.get("step_id", ""),
-                            "action": act,
-                            "status": "accepted" if is_approved else "rejected",
-                            "stdout": stdout,
-                            "stderr": stderr,
-                            "result": result,
-                            "executor": exec_kind,
-                            "sha256": _sha256_hex(stdout + stderr + result),
-                        },
-                    }
+                    resp = _pkt("task_response", {
+                        "task_id": tid, "step_id": args.get("step_id", ""), "action": act,
+                        "status": "accepted" if is_approved else "rejected",
+                        "stdout": stdout, "stderr": stderr, "result": result,
+                        "executor": exec_kind, "sha256": _sha256_hex(stdout + stderr + result),
+                    })
                     try:
                         _send_json(resp)
                         _log_ev(f"{act} [{exec_kind}] -> {resp['payload']['status']}")
+                        _write_st(True, act)
                     except Exception:
                         stop_event.set()
 
                 def receive_messages():
                     try:
                         for line in reader:
-                            event = json.loads(line)
+                            if not line.strip():
+                                continue
+                            try:
+                                event = json.loads(line)
+                            except Exception:
+                                continue
                             etype = event.get("type")
                             if etype == "message":
                                 data = event.get("payload", {})
@@ -441,18 +419,21 @@ while True:
                             elif etype == "task_request":
                                 task = event.get("payload", {})
                                 try: pending_tasks.put_nowait(task)
-                                except Full: _send_json({"version": 1, "type": "task_response", "request_id": uuid.uuid4().hex, "payload": {"task_id": task.get("task_id", ""), "action": task.get("action", ""), "status": "rejected", "stdout": "", "stderr": "queue full", "result": "queue full"}})
+                                except Full: _send_json(_pkt("task_response", {"task_id": task.get("task_id", ""), "action": task.get("action", ""), "status": "rejected", "stdout": "", "stderr": "queue full", "result": "queue full"}))
                             elif etype == "ping":
-                                _send_json({"version": 1, "type": "pong", "request_id": event.get("request_id"), "payload": {}})
+                                _send_json(_pkt("pong", {}, event.get("request_id")))
                     except Exception:
                         pass
                     finally:
                         stop_event.set()
 
                 threading.Thread(target=receive_messages, daemon=True).start()
-                print("[SHAC] Ready.")
+                cpu_pool.submit(_execute_task, {"task_id": "init_caps", "action": "system.capabilities", "arguments": {}}, True, "cpu")
                 try:
                     while not stop_event.is_set():
+                        if _read_ctrl().get("disconnect"):
+                            _write_st(False, "disconnected")
+                            sys.exit(0)
                         try:
                             task = pending_tasks.get(timeout=0.5)
                         except Empty:
@@ -475,7 +456,6 @@ while True:
             finally:
                 reader.close()
     except OSError:
-        print("[SHAC] Retry 3s")
         time.sleep(3)
 '''
 

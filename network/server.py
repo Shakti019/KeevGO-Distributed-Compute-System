@@ -54,8 +54,8 @@ class SHACServer:
         self.active_channel_id = None
         self.log_path = Path(log_path)
         self.audit_log = []
-        self.heartbeat_interval = 15
-        self.heartbeat_timeout = 45
+        self.heartbeat_interval = 10
+        self.heartbeat_timeout = 35
         self._heartbeat_task = None
         self.on_state_change = None
         self.on_log_emitted = None
@@ -234,6 +234,18 @@ class SHACServer:
                     "or type y/n (oldest pending request is selected).", "93",
                 )
 
+    async def _evict_duplicate_sessions(self, channel_id, node_name, keep_session):
+        stale = [
+            s for s in list(self.sessions)
+            if s is not keep_session and s.accepted and s.channel_id == channel_id and s.node_name == node_name
+        ]
+        for old in stale:
+            self.sessions.discard(old)
+            try:
+                await old.close()
+            except Exception:
+                pass
+
     async def approve_pending(self, request_id):
         request = self.pending.pop(request_id, None)
         if request is None:
@@ -243,6 +255,7 @@ class SHACServer:
             self._log(f"[REQUEST] {request_id} cannot be approved; node disconnected.", "91")
             return False
         request_session.accepted = True
+        await self._evict_duplicate_sessions(request["channel_id"], request["node_name"], request_session)
         self.active_channel_id = request["channel_id"]
         self.approved_nodes.add((request["channel_id"], request["node_name"]))
         self._save_persistent_channels()
@@ -285,13 +298,23 @@ class SHACServer:
     async def stop(self):
         if self._heartbeat_task is not None:
             self._heartbeat_task.cancel()
+            try:
+                await self._heartbeat_task
+            except (asyncio.CancelledError, Exception):
+                pass
             self._heartbeat_task = None
+        for session in list(self.sessions):
+            try:
+                await session.close()
+            except Exception:
+                pass
+        self.sessions.clear()
         if self.server is not None:
             self.server.close()
-            await self.server.wait_closed()
-        for session in list(self.sessions):
-            await session.close()
-        self.sessions.clear()
+            try:
+                await asyncio.wait_for(self.server.wait_closed(), timeout=2.0)
+            except Exception:
+                pass
 
     async def handle_client(self, reader, writer):
         session = ServerSession(reader, writer)
@@ -391,6 +414,7 @@ class SHACServer:
 
         # Auto-accept if previously approved by master
         if (channel.channel_id, node_name) in self.approved_nodes or any(nid == node_name for cid, nid in self.approved_nodes if cid == channel.channel_id):
+            await self._evict_duplicate_sessions(channel.channel_id, node_name, session)
             session.accepted = True
             await session.send(make_message("join_accepted", {
                 "node_id": node_id,
@@ -468,6 +492,7 @@ class SHACServer:
             }))
             return
         request_session.accepted = True
+        await self._evict_duplicate_sessions(request["channel_id"], request["node_name"], request_session)
         print(
             f"[SERVER] Join accepted: {request_id} node={request['node_id']} "
             f"channel={request['channel_id']}",
@@ -554,13 +579,18 @@ class SHACServer:
             "arguments": payload.get("arguments", {}),
             "from": "master",
         })
+        delivered = 0
         for peer in recipients:
-            await peer.send(task)
+            try:
+                await peer.send(task)
+                delivered += 1
+            except (ConnectionResetError, BrokenPipeError, OSError):
+                pass
         self._record("task_requested", task_id=task_id, channel_id=payload.get("channel_id"),
-                     target=target, action=payload.get("action"), recipients=len(recipients))
+                     target=target, action=payload.get("action"), recipients=delivered)
         await session.send(reply(message, "task_sent", {
             "task_id": task_id,
-            "recipients": len(recipients),
+            "recipients": delivered,
         }))
 
     async def send_task_from_master(self, channel_id, credential, target, action, arguments):
@@ -582,10 +612,20 @@ class SHACServer:
         if not session.accepted:
             await session.send(reply(message, "error", {"error": "Node is not accepted."}))
             return
+        session.last_seen = time.monotonic()
         payload = message["payload"]
         if payload.get("action") == "system.capabilities" and payload.get("stdout"):
             try:
-                session.capabilities = json.loads(payload["stdout"])
+                with self._state_lock:
+                    session.capabilities = json.loads(payload["stdout"])
+                self._notify_state_change()
+            except Exception:
+                pass
+        elif payload.get("action") == "os.telemetry" and payload.get("stdout"):
+            try:
+                with self._state_lock:
+                    session.capabilities["telemetry"] = json.loads(payload["stdout"])
+                self._notify_state_change()
             except Exception:
                 pass
         self._record("task_response", task_id=payload.get("task_id"), node_id=session.node_id,
@@ -636,12 +676,18 @@ class SHACServer:
                         f"[HEARTBEAT] disconnected {session.node_id or 'unregistered'}",
                         "91",
                     )
-                    await session.close()
+                    try:
+                        await session.close()
+                    except Exception:
+                        pass
                     continue
                 try:
                     await session.send(make_message("ping"))
                 except (ConnectionResetError, BrokenPipeError, OSError):
-                    await session.close()
+                    try:
+                        await session.close()
+                    except Exception:
+                        pass
 
     async def remove_session(self, session):
         self.sessions.discard(session)

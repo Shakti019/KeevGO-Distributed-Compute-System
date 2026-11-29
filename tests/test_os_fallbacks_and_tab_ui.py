@@ -57,12 +57,28 @@ class TestOSFallbacksAndTabUI(unittest.TestCase):
             )
             try:
                 self.assertEqual(app.root.cget("bg"), BG_BLACK)
+                self.assertEqual(app.tab_control.cget("bg"), BG_BLACK)
+                self.assertEqual(app.wave_canvas.cget("bg"), BG_BLACK)
                 self.assertIsNotNone(app._find_asset("icon.ico"))
                 self.assertIsNotNone(app._find_asset("icon.png"))
 
                 # Verify 3 separate sub-tabs: Control, Monitor & Graph, Logs
                 tabs = [app.notebook.tab(t, "text") for t in app.notebook.tabs()]
                 self.assertEqual(tabs, ["Control", "Monitor & Graph", "Logs"])
+
+                # Verify animated heartbeat wave advances while connected
+                phase_before = app._wave_phase
+                app._animate_heartbeat()
+                self.assertGreater(app._wave_phase, phase_before)
+                self.assertGreater(len(app.wave_canvas.find_all()), 0)
+
+                # Verify connection drop stops wave and schedules tab auto-close
+                import json
+                with open(app.status_file, "w", encoding="utf-8") as sf:
+                    json.dump({"connected": False, "last_action": "dropped"}, sf)
+                app._poll_worker_status()
+                self.assertFalse(app.is_connected)
+                self.assertTrue(app._closing_scheduled)
 
                 # Verify Grant Full OS Control toggles state_file
                 app._toggle_full_control()

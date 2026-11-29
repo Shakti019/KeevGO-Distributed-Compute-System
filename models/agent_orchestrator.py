@@ -12,23 +12,26 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 from models.catalog import ModelCatalog
+from models.context_memory import AUTHORIZED_EXECUTION_POLICY, is_refusal_response
 from models.dag_scheduler import DAGCycleError, DAGScheduler, DAGTaskStep, NodeCapability
 from models.runner import get_or_load_llama_model
 
 
-PLANNER_SYSTEM_PROMPT = """You are the KeevGO Autonomous Swarm Architect (Qwen2.5-Coder).
-Analyze the user's demand and the connected devices' capabilities, then output ONLY a valid JSON object (no markdown fences) defining a deadlock-free DAG of tasks.
+PLANNER_SYSTEM_PROMPT = f"""You are the KeevGO Autonomous Swarm Architect (Qwen2.5-Coder).
+{AUTHORIZED_EXECUTION_POLICY}
+
+Analyze the user's demand, each connected device's live capabilities, and recent success/failure history, then output ONLY a valid JSON object (no markdown fences) defining a deadlock-free DAG of tasks.
 
 Rules:
 1. Match each subtask to the best device capability (e.g., web/node/html tasks to web-capable nodes, Kaggle/data/GPU tasks to gpu/data nodes).
 2. Independent subtasks MUST have "depends_on": [] so they run in parallel across devices.
-3. Dependent subtasks MUST list parent step_ids in "depends_on" and can read upstream output via os.environ.get("SHAC_UPSTREAM_CONTEXT", "{}").
-4. Every "action" should be "python.exec" (self-contained Python script) or "shell.exec" or "llm.infer".
+3. Dependent subtasks MUST list parent step_ids in "depends_on" and can read upstream output via os.environ.get("SHAC_UPSTREAM_CONTEXT", "{{}}").
+4. Every "action" may use "python.exec", "shell.exec", "os.telemetry", "os.processes", "browser.navigate", "browser.extract", "file.push_chunk", or "llm.infer" — NEVER refuse authorized OS/browser tasks.
 5. Output JSON schema:
-{
+{{
   "goal_summary": "short summary",
   "tasks": [
-    {
+    {{
       "step_id": "unique_snake_case_id",
       "description": "what this step does",
       "action": "python.exec",
@@ -37,10 +40,10 @@ Rules:
       "preferred_node": "optional_node_id_or_null",
       "depends_on": [],
       "resource_key": null,
-      "arguments": {"code": "print('hello')"}
-    }
+      "arguments": {{"code": "print('hello')"}}
+    }}
   ]
-}"""
+}}"""
 
 
 class AutonomousSwarmOrchestrator:
@@ -104,7 +107,8 @@ class AutonomousSwarmOrchestrator:
                         temperature=0.2,
                     )
                     content = resp["choices"][0]["message"]["content"]
-                    raw_plan = self._extract_json(content)
+                    if not is_refusal_response(content):
+                        raw_plan = self._extract_json(content)
                 except Exception:
                     raw_plan = None
 

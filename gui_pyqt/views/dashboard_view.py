@@ -441,8 +441,11 @@ class DashboardView(QWidget):
             self._last_pending_sig = pending_sig
             self._rebuild_pending_table(pending)
 
-        # 2. Update Fleet Table (only rebuild when list actually changes)
-        active_sig = [(n.get("id"), n.get("name"), n.get("addr")) for n in active]
+        # 2. Update Fleet Table (only rebuild when list or capabilities change)
+        active_sig = [
+            (n.get("id"), n.get("name"), n.get("addr"), sorted((n.get("capabilities") or {}).keys()))
+            for n in active
+        ]
         if active_sig != getattr(self, "_last_active_sig", None):
             self._last_active_sig = active_sig
             self._rebuild_fleet_table(active)
@@ -540,8 +543,17 @@ class DashboardView(QWidget):
 
                 lbl_n = QLabel(name)
                 lbl_n.setStyleSheet("font-size: 13px; font-weight: 700; color: #FFFFFF;")
-                lbl_i = QLabel(f"NODE-ID: {nid}")
-                lbl_i.setStyleSheet("font-size: 11px; color: #737373;")
+                caps = node.get("capabilities") or {}
+                if caps:
+                    os_str = str(caps.get("os", "")).upper()
+                    cpu_c = caps.get("cpu_cores", "?")
+                    ram_g = caps.get("ram_gb", "?")
+                    gpu_c = caps.get("gpu_count", 0)
+                    cap_txt = f"{os_str} • {cpu_c}C • {ram_g}GB" + (f" • {gpu_c}GPU" if gpu_c else "")
+                else:
+                    cap_txt = f"NODE-ID: {nid}"
+                lbl_i = QLabel(cap_txt)
+                lbl_i.setStyleSheet("font-size: 11px; color: #38BDF8;" if caps else "font-size: 11px; color: #737373;")
                 l_prof.addWidget(lbl_n)
                 l_prof.addWidget(lbl_i)
                 self.fleet_table.setCellWidget(r, 0, w_prof)
@@ -579,26 +591,37 @@ class DashboardView(QWidget):
                 tl.setSpacing(8)
                 tl.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-                btn_term = QPushButton("Open Dedicated CLI")
+                btn_term = QPushButton("CLI")
                 btn_term.setObjectName("primaryButton")
                 btn_term.setMinimumHeight(28)
-                btn_term.setMinimumWidth(135)
+                btn_term.setMinimumWidth(64)
+                btn_term.setToolTip("Open Dedicated CLI")
                 btn_term.clicked.connect(lambda checked, n_id=nid, n_addr=addr: self._open_node_terminal(n_id, n_addr))
                 tl.addWidget(btn_term)
 
-                btn_mirror = QPushButton("Screen Mirror")
+                btn_mirror = QPushButton("Mirror")
                 btn_mirror.setObjectName("successButton")
                 btn_mirror.setMinimumHeight(28)
-                btn_mirror.setMinimumWidth(115)
+                btn_mirror.setMinimumWidth(78)
+                btn_mirror.setToolTip("Open HD Screen Mirror & Control")
                 btn_mirror.clicked.connect(lambda checked, n_id=nid, n_addr=addr: self._open_screen_mirror(n_id, n_addr))
                 tl.addWidget(btn_mirror)
 
-                btn_tab = QPushButton("Push Control Tab")
+                btn_tab = QPushButton("Tab")
                 btn_tab.setObjectName("primaryButton")
                 btn_tab.setMinimumHeight(28)
-                btn_tab.setMinimumWidth(120)
+                btn_tab.setMinimumWidth(64)
+                btn_tab.setToolTip("Push Device Agent Control Tab")
                 btn_tab.clicked.connect(lambda checked, n_id=nid: self.bridge.deploy_device_tab(n_id))
                 tl.addWidget(btn_tab)
+
+                btn_web = QPushButton("Web")
+                btn_web.setObjectName("primaryButton")
+                btn_web.setMinimumHeight(28)
+                btn_web.setMinimumWidth(64)
+                btn_web.setToolTip("Push Hybrid AI Browser & OS Executor")
+                btn_web.clicked.connect(lambda checked, n_id=nid: self.bridge.deploy_ai_browser(n_id))
+                tl.addWidget(btn_web)
 
                 self.fleet_table.setCellWidget(r, 3, tw)
 

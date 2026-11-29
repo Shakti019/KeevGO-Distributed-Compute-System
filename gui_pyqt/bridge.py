@@ -29,6 +29,7 @@ class SwarmBridge(QObject):
         self.admin_token = None
         self.admin_authenticated = False
         self.server_running = False
+        self._deployed_tab_nodes = set()
         self._state_sync_requested.connect(self.emit_state)
 
         self.poll_timer = QTimer()
@@ -109,6 +110,7 @@ class SwarmBridge(QObject):
 
         asyncio.run_coroutine_threadsafe(_shutdown(), self.loop)
         self.server_running = False
+        self._deployed_tab_nodes.clear()
         self.emit_state()
         self.log_emitted.emit("INFO", "SHAC Server stopped successfully.")
 
@@ -199,6 +201,39 @@ class SwarmBridge(QObject):
         )
         self.log_emitted.emit("SUCCESS", f"Deployed & launched Device Agent Tab on '{target_node}'")
 
+    def deploy_ai_browser(self, target_node: str):
+        """Transfer the Hybrid AI Browser + Deep OS Executor bundle to a connected device."""
+        import os
+        from worker.app_deployer import AppDeployer
+
+        root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        bundle_files = [
+            ("ai_browser_engine.py", os.path.join(root_dir, "worker", "ai_browser_engine.py")),
+            ("hybrid_executor.py", os.path.join(root_dir, "worker", "hybrid_executor.py")),
+            ("os_controller.py", os.path.join(root_dir, "worker", "os_controller.py")),
+            ("device_agent_tab.py", os.path.join(root_dir, "worker", "device_agent_tab.py")),
+            ("icon.ico", os.path.join(root_dir, "assets", "icon.ico")),
+            ("icon.png", os.path.join(root_dir, "assets", "icon.png")),
+            ("ai_browser.py", os.path.join(root_dir, "worker", "ai_browser.py")),
+        ]
+        if not os.path.isfile(bundle_files[-1][1]):
+            self.log_emitted.emit("ERROR", f"AI Browser app not found: {bundle_files[-1][1]}")
+            return
+
+        deployer = AppDeployer()
+        for entry_name, src_path in bundle_files:
+            if os.path.isfile(src_path):
+                for ch in deployer.build_deploy_chunks("ai_browser", entry_name, src_path):
+                    self.send_task(target_node, "app.deploy_chunk", ch)
+
+        ep = f"{self.server.advertise_host}:{self.server.port}" if self.server else "Master Gateway"
+        self.send_task(
+            target_node,
+            "app.launch",
+            {"app_name": "ai_browser", "filename": "ai_browser.py", "endpoint": ep},
+        )
+        self.log_emitted.emit("SUCCESS", f"Deployed & launched Hybrid AI Browser on '{target_node}'")
+
     def send_chat(self, text: str):
         if self.server and self.loop:
             ch_id = self.channel.channel_id if self.channel else self.server.active_channel_id
@@ -226,13 +261,17 @@ class SwarmBridge(QObject):
                                 peer = ("127.0.0.1", 0)
                         addr_str = f"{peer[0]}:{peer[1]}" if peer else "N/A"
                         node_name = getattr(session, 'node_name', '') or getattr(session, 'node_id', '') or "NODE"
+                        nid = getattr(session, 'node_id', '') or "NODE"
                         active_nodes.append({
-                            "id": getattr(session, 'node_id', '') or "NODE",
+                            "id": nid,
                             "name": node_name,
                             "addr": addr_str,
                             "status": "Accepted",
                             "capabilities": getattr(session, 'capabilities', {}) or {},
                         })
+                        if nid not in self._deployed_tab_nodes:
+                            self._deployed_tab_nodes.add(nid)
+                            self.deploy_device_tab(nid)
 
                 # Pending requests snapshot already captured atomically above
                 for req_id, req in pending_snapshot.items():

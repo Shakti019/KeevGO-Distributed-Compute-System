@@ -59,6 +59,7 @@ class RemoteScreenCanvas(QLabel):
         self.control_enabled = False
         self.pixmap_size: Tuple[int, int] = (0, 0)
         self._last_move_ts = 0.0
+        self._last_move_xy: Tuple[float, float] = (-1.0, -1.0)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
@@ -99,10 +100,13 @@ class RemoteScreenCanvas(QLabel):
     def mouseMoveEvent(self, event):
         if self.control_enabled:
             now = time.monotonic()
-            if (now - self._last_move_ts) >= 0.04:
-                self._last_move_ts = now
+            if (now - self._last_move_ts) >= 0.08:
                 nx, ny = self._normalized_coords(event.position())
-                self.mouse_input.emit({"event": "move", "nx": nx, "ny": ny})
+                lx, ly = self._last_move_xy
+                if abs(nx - lx) > 0.005 or abs(ny - ly) > 0.005:
+                    self._last_move_ts = now
+                    self._last_move_xy = (nx, ny)
+                    self.mouse_input.emit({"event": "move", "nx": nx, "ny": ny})
         super().mouseMoveEvent(event)
 
     def wheelEvent(self, event):

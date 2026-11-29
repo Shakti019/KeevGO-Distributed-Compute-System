@@ -17,20 +17,20 @@ echo.
 set "PY_CMD=python"
 if exist ".venv\Scripts\python.exe" (
     set "PY_CMD=.venv\Scripts\python.exe"
-) else if exist "%LOCALAPPDATA%\Programs\Python\Python314\python.exe" (
-    set "PY_CMD=%LOCALAPPDATA%\Programs\Python\Python314\python.exe"
-) else if exist "%LOCALAPPDATA%\Programs\Python\Python313\python.exe" (
-    set "PY_CMD=%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
+) else if exist "%USERPROFILE%\anaconda3\python.exe" (
+    set "PY_CMD=%USERPROFILE%\anaconda3\python.exe"
+) else if exist "%USERPROFILE%\miniconda3\python.exe" (
+    set "PY_CMD=%USERPROFILE%\miniconda3\python.exe"
 ) else if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" (
     set "PY_CMD=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
 ) else if exist "%LOCALAPPDATA%\Programs\Python\Python311\python.exe" (
     set "PY_CMD=%LOCALAPPDATA%\Programs\Python\Python311\python.exe"
 ) else if exist "%LOCALAPPDATA%\Programs\Python\Python310\python.exe" (
     set "PY_CMD=%LOCALAPPDATA%\Programs\Python\Python310\python.exe"
-) else if exist "%USERPROFILE%\anaconda3\python.exe" (
-    set "PY_CMD=%USERPROFILE%\anaconda3\python.exe"
-) else if exist "%USERPROFILE%\miniconda3\python.exe" (
-    set "PY_CMD=%USERPROFILE%\miniconda3\python.exe"
+) else if exist "%LOCALAPPDATA%\Programs\Python\Python313\python.exe" (
+    set "PY_CMD=%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
+) else if exist "%LOCALAPPDATA%\Programs\Python\Python314\python.exe" (
+    set "PY_CMD=%LOCALAPPDATA%\Programs\Python\Python314\python.exe"
 )
 
 "!PY_CMD!" -c "import PyQt6.QtCore" >nul 2>&1

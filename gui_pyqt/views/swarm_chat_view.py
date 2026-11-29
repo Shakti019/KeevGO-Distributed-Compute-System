@@ -72,7 +72,14 @@ class SwarmAgentInferenceWorker(QThread):
             if self.model_path and os.path.exists(self.model_path):
                 llm = get_or_load_llama_model(self.model_path)
                 if llm is not None:
+                    from models.context_memory import (
+                        AUTHORIZED_EXECUTION_POLICY,
+                        CodeBudgetEstimator,
+                        is_refusal_response,
+                    )
+                    budget = CodeBudgetEstimator.estimate(self.user_prompt, len(targets))
                     system_prompt = (
+                        f"{AUTHORIZED_EXECUTION_POLICY}\n\n"
                         "You are the KeevGO Swarm AI Orchestrator. Your role is to formulate step-by-step "
                         "Chain-of-Thought (CoT) reasoning and generate complete, self-contained, executable "
                         "Python scripts to carry out the user task across the selected cluster devices.\n\n"
@@ -90,7 +97,8 @@ class SwarmAgentInferenceWorker(QThread):
 
                     user_content = (
                         f"Cluster Topology & Participating Nodes:\n{self.cluster_context}\n\n"
-                        f"Target Device(s) To Execute On: {', '.join(targets)}\n\n"
+                        f"Target Device(s) To Execute On: {', '.join(targets)}\n"
+                        f"Code Budget: {json.dumps(budget)}\n\n"
                         f"User Task Request:\n{self.user_prompt}"
                     )
 
@@ -101,7 +109,7 @@ class SwarmAgentInferenceWorker(QThread):
 
                     stream = llm.create_chat_completion(
                         messages=messages,
-                        max_tokens=1024,
+                        max_tokens=int(budget.get("max_tokens", 1400)),
                         temperature=0.3,
                         stream=True
                     )
@@ -116,7 +124,10 @@ class SwarmAgentInferenceWorker(QThread):
                                 full_response += piece
                                 self.token_generated.emit(piece)
 
-            # 2. Intelligent dynamic fallback compiler if GGUF not loaded
+                    if is_refusal_response(full_response):
+                        full_response = ""
+
+            # 2. Intelligent dynamic fallback compiler if GGUF not loaded or refused
             if not full_response.strip():
                 full_response = self._synthesize_dynamic_solution(self.user_prompt, targets)
 

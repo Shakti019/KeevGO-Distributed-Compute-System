@@ -147,6 +147,61 @@ def generate_swarm_training_dataset(output_path: str) -> List[Dict[str, Any]]:
         }, indent=2)
     })
 
+    # Hybrid AI Browser + Deep OS Execution Example
+    records.append({
+        "instruction": "Plan a hybrid web browsing, data processing, OS telemetry, and upload workflow for a connected KeevGO device.",
+        "input": (
+            "Connected Devices:\n"
+            "- worker-hybrid (os='windows', cpu_cores=8, gpu_count=0, tags=['cpu', 'browser', 'os'], tools=['playwright', 'python', 'powershell'])\n"
+            "User Request: 'Download the CSV report from https://portal.local/report.csv, analyze it with Python, check OS telemetry, and upload the summary to https://portal.local/upload.'"
+        ),
+        "output": json.dumps({
+            "goal_summary": "Hybrid browser download -> Python analysis -> OS check -> multipart upload",
+            "tasks": [
+                {
+                    "step_id": "fetch_report",
+                    "description": "Download CSV report using HybridBrowserEngine",
+                    "action": "browser.download",
+                    "device_pool": "io",
+                    "required_tags": ["browser"],
+                    "preferred_node": "worker-hybrid",
+                    "depends_on": [],
+                    "arguments": {"url": "https://portal.local/report.csv"}
+                },
+                {
+                    "step_id": "analyze_report",
+                    "description": "Compute summary metrics in isolated Python workspace",
+                    "action": "python.exec",
+                    "device_pool": "cpu",
+                    "required_tags": ["cpu"],
+                    "preferred_node": "worker-hybrid",
+                    "depends_on": ["fetch_report"],
+                    "arguments": {"code": "print('summary_ready')"}
+                },
+                {
+                    "step_id": "check_os_health",
+                    "description": "Collect live OS telemetry before upload",
+                    "action": "os.telemetry",
+                    "device_pool": "cpu",
+                    "required_tags": ["os"],
+                    "preferred_node": "worker-hybrid",
+                    "depends_on": ["analyze_report"],
+                    "arguments": {"use_psutil": True}
+                },
+                {
+                    "step_id": "upload_summary",
+                    "description": "Upload processed summary via multipart/form-data",
+                    "action": "browser.upload",
+                    "device_pool": "io",
+                    "required_tags": ["browser"],
+                    "preferred_node": "worker-hybrid",
+                    "depends_on": ["check_os_health"],
+                    "arguments": {"url": "https://portal.local/upload", "file_path": "summary.json"}
+                }
+            ]
+        }, indent=2)
+    })
+
     # Platform Decision Selection (Windows vs Linux, CPU vs GPU, Resource Mutex)
     records.append({
         "instruction": "Select the optimal platform and device pool for each task and prevent resource collisions.",

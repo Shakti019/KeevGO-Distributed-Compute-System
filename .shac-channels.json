@@ -35,52 +35,202 @@
       "credential": "Rpdm60UObYG3PU6ivbZUmOgiedGCHR27B40-tAE6GCw",
       "transport_type": "auto",
       "endpoint": "192.168.0.102:8765"
+    },
+    {
+      "channel_id": "SWARM-4679573F",
+      "credential": "ibsYScrAvDiD_XY7EYXtj4qe1pO0p-p4viGgnS8Yx3s",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.102:8765"
+    },
+    {
+      "channel_id": "SWARM-C6E301FF",
+      "credential": "4awWms45nVdzMgzLvVenEd_iO5QyztdE8cAFDGoTCWA",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.102:8765"
+    },
+    {
+      "channel_id": "SWARM-8E4B666B",
+      "credential": "wLG5c0_28P6B7ghbHHtqnQSbaPgqpl2ayxlWdYFSvvc",
+      "transport_type": "lan",
+      "endpoint": "127.0.0.1:8765"
+    },
+    {
+      "channel_id": "SWARM-81F78929",
+      "credential": "G6-8hfyyNX2o54adjGfzmtW6H34hMm_RdVBeCHS2y2A",
+      "transport_type": "lan",
+      "endpoint": "127.0.0.1:8765"
+    },
+    {
+      "channel_id": "SWARM-8F34D667",
+      "credential": "E9BCzqbYRcBQRBMneE-0r3CNyQammkCK3uGXMCBOZUE",
+      "transport_type": "lan",
+      "endpoint": "127.0.0.1:8765"
+    },
+    {
+      "channel_id": "SWARM-6C7B1910",
+      "credential": "HMGMxUYYmeCC0nK_lk2ODVqx-D-0R9ik2CWGtf-usrI",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.102:8765"
+    },
+    {
+      "channel_id": "SWARM-32ACB049",
+      "credential": "Sjp-xQld4z1vd4yH2LCZwqvGRR0s_-zAyjWMrFaMkVc",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.102:8765"
+    },
+    {
+      "channel_id": "SWARM-C9F41160",
+      "credential": "Q1WhVfHtXLll24MAIlxsU5DPOMxTbRlIcQttRC4L4rA",
+      "transport_type": "lan",
+      "endpoint": "127.0.0.1:8765"
+    },
+    {
+      "channel_id": "SWARM-930F121C",
+      "credential": "3ezQKV_aUdUqz1VF0fATYQLi4Y9aJuaYNF8wn4S_oPo",
+      "transport_type": "lan",
+      "endpoint": "127.0.0.1:8765"
+    },
+    {
+      "channel_id": "SWARM-48E74BC3",
+      "credential": "DqZB1YWOao3S892WzV_7osxMoFIb15I12MmHTwCDLdk",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.102:8765"
+    },
+    {
+      "channel_id": "SWARM-3BBA0065",
+      "credential": "2fq4BRJk3MB4QiDh_8oGJHQ-mArclUoOkWuObWDonag",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.102:8765"
+    },
+    {
+      "channel_id": "SWARM-C3DA098D",
+      "credential": "2IWWTbb_EZpVnlJcjhzqq7ihDzJftp1NjDZC5FlEYj4",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.102:8765"
+    },
+    {
+      "channel_id": "SWARM-49019389",
+      "credential": "BznNfZ8XbCYSS-RKvcdYWZ0PUwMGZJxBLpWdnbCEQWc",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.102:8765"
     }
   ],
   "approved_nodes": [
     [
-      "SWARM-340B9D43",
-      "sh"
-    ],
-    [
-      "SWARM-84B77866",
-      "Dhananjay"
+      "SWARM-48E74BC3",
+      "shiva01"
     ],
     [
       "SWARM-50A57405",
-      "Dhananjay"
+      "Shivanand"
+    ],
+    [
+      "SWARM-C9F41160",
+      "dev-B"
+    ],
+    [
+      "SWARM-32ACB049",
+      "Shivanand"
+    ],
+    [
+      "SWARM-8E4B666B",
+      "dev-B"
+    ],
+    [
+      "SWARM-930F121C",
+      "dev-B"
     ],
     [
       "SWARM-84B77866",
-      "shiva"
-    ],
-    [
-      "SWARM-340B9D43",
-      "shiva"
+      "Dhananjay"
     ],
     [
       "SWARM-340B9D43",
       "dk"
     ],
     [
+      "SWARM-4679573F",
+      "shiv"
+    ],
+    [
+      "SWARM-4679573F",
+      "hkjkjk"
+    ],
+    [
+      "SWARM-8F34D667",
+      "dev-A"
+    ],
+    [
+      "SWARM-3462A3C3",
+      "Shivanand"
+    ],
+    [
       "SWARM-3462A3C3",
       "dhananjay"
+    ],
+    [
+      "SWARM-C3DA098D",
+      "shiva09"
+    ],
+    [
+      "SWARM-8F34D667",
+      "dev-B"
+    ],
+    [
+      "SWARM-340B9D43",
+      "sh"
     ],
     [
       "SWARM-3462A3C3",
       "shivaphone"
     ],
     [
-      "SWARM-3462A3C3",
-      "Shivanand"
+      "SWARM-81F78929",
+      "dev-A"
+    ],
+    [
+      "SWARM-84B77866",
+      "shiva"
+    ],
+    [
+      "SWARM-4679573F",
+      "hk"
+    ],
+    [
+      "SWARM-49019389",
+      "hhh"
+    ],
+    [
+      "SWARM-340B9D43",
+      "shiva"
+    ],
+    [
+      "SWARM-3BBA0065",
+      "shiva"
+    ],
+    [
+      "SWARM-81F78929",
+      "dev-B"
+    ],
+    [
+      "SWARM-50A57405",
+      "Dhananjay"
+    ],
+    [
+      "SWARM-C9F41160",
+      "dev-A"
+    ],
+    [
+      "SWARM-930F121C",
+      "dev-A"
     ],
     [
       "SWARM-340B9D43",
       "shiv"
     ],
     [
-      "SWARM-50A57405",
-      "Shivanand"
+      "SWARM-8E4B666B",
+      "dev-A"
     ]
   ]
 }

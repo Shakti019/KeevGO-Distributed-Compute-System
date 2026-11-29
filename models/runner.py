@@ -6,6 +6,8 @@ and streaming token generation.
 
 import os
 import json
+import subprocess
+import threading
 import time
 from typing import Dict, Any, Optional
 try:
@@ -98,8 +100,93 @@ def get_or_load_llama_model(model_path: str, n_ctx: Optional[int] = None):
         _LOADED_LLM_CACHE[model_path] = llm
         return llm
     except Exception as e:
+        bridge = _create_subprocess_llama_bridge(model_path, n_ctx or 2048)
+        if bridge is not None:
+            _LOADED_LLM_CACHE[model_path] = bridge
+            return bridge
         print(f"[ModelRunner] Failed to load llama_cpp model: {e}")
         return None
+
+
+class _SubprocessLlamaBridge:
+    """Persistent subprocess bridge to a Python runtime with working llama_cpp (e.g. anaconda3)."""
+
+    def __init__(self, python_exe: str, model_path: str, n_ctx: int = 2048):
+        self._lock = threading.Lock()
+        self.model_path = model_path
+        worker_script = (
+            "import json, sys\n"
+            "from llama_cpp import Llama\n"
+            f"llm = Llama(model_path={json.dumps(model_path)}, n_ctx={int(n_ctx)}, verbose=False)\n"
+            "sys.stdout.write(json.dumps({'ready': True}) + '\\n')\n"
+            "sys.stdout.flush()\n"
+            "for line in sys.stdin:\n"
+            "    line = line.strip()\n"
+            "    if not line:\n"
+            "        continue\n"
+            "    try:\n"
+            "        req = json.loads(line)\n"
+            "        resp = llm.create_chat_completion(\n"
+            "            messages=req['messages'],\n"
+            "            max_tokens=int(req.get('max_tokens', 1024)),\n"
+            "            temperature=float(req.get('temperature', 0.2)),\n"
+            "        )\n"
+            "        txt = resp['choices'][0]['message']['content']\n"
+            "        sys.stdout.write(json.dumps({'ok': True, 'content': txt}) + '\\n')\n"
+            "    except Exception as exc:\n"
+            "        sys.stdout.write(json.dumps({'ok': False, 'error': str(exc)}) + '\\n')\n"
+            "    sys.stdout.flush()\n"
+        )
+        creation = 0x08000000 if os.name == "nt" else 0
+        self._proc = subprocess.Popen(
+            [python_exe, "-c", worker_script],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            creationflags=creation,
+        )
+        ready_line = self._proc.stdout.readline() if self._proc.stdout else ""
+        if not ready_line:
+            raise RuntimeError("Subprocess Llama bridge failed to initialize")
+        ready = json.loads(ready_line)
+        if not ready.get("ready"):
+            raise RuntimeError("Subprocess Llama bridge did not become ready")
+
+    def create_chat_completion(self, messages, max_tokens: int = 1024, temperature: float = 0.2, stream: bool = False, **_kw):
+        with self._lock:
+            if self._proc.poll() is not None or not self._proc.stdin or not self._proc.stdout:
+                raise RuntimeError("Subprocess Llama bridge exited")
+            self._proc.stdin.write(json.dumps({"messages": messages, "max_tokens": max_tokens, "temperature": temperature}) + "\n")
+            self._proc.stdin.flush()
+            out_line = self._proc.stdout.readline()
+            if not out_line:
+                raise RuntimeError("No response from Subprocess Llama bridge")
+            res = json.loads(out_line)
+            if not res.get("ok"):
+                raise RuntimeError(res.get("error", "Llama bridge error"))
+            content = res["content"]
+        if stream:
+            def _gen():
+                for part in content.splitlines(keepends=True):
+                    yield {"choices": [{"delta": {"content": part}}]}
+            return _gen()
+        return {"choices": [{"message": {"content": content}}]}
+
+
+def _create_subprocess_llama_bridge(model_path: str, n_ctx: int = 2048) -> Optional[_SubprocessLlamaBridge]:
+    candidates = [
+        os.path.join(os.path.expanduser("~"), "anaconda3", "python.exe"),
+        os.path.join(os.path.expanduser("~"), "miniconda3", "python.exe"),
+    ]
+    for py_exe in candidates:
+        if os.path.isfile(py_exe):
+            try:
+                return _SubprocessLlamaBridge(py_exe, model_path, n_ctx=n_ctx)
+            except Exception:
+                continue
+    return None
 
 
 class LocalInferenceWorker(QThread):
