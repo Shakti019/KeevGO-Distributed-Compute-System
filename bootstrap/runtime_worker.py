@@ -1,0 +1,474 @@
+from collections import defaultdict, deque
+from contextlib import contextmanager
+import base64
+import io
+import json
+import os
+import platform
+import shlex
+import socket
+import subprocess
+import sys
+import threading
+import time
+from typing import Any, Deque, Dict, Optional
+from urllib.parse import quote_plus, urlparse
+import urllib.request
+import webbrowser
+
+from bootstrap.pipeline_base import (
+    BaseComputePipeline,
+    PipelineSecurity,
+    TaskRequest,
+    TaskResult,
+)
+
+
+class PooledSocket:
+    """Thread-safe TCP/TLS socket wrapper with per-socket write lock."""
+
+    def __init__(self, endpoint: str, sock: socket.socket):
+        self.endpoint = endpoint
+        self.sock = sock
+        self.write_lock = threading.Lock()
+        self.last_used = time.monotonic()
+        self.closed = False
+
+    def send_json(self, payload: Dict[str, Any]) -> None:
+        frame = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
+        with self.write_lock:
+            self.sock.sendall(frame)
+            self.last_used = time.monotonic()
+
+    def close(self) -> None:
+        if not self.closed:
+            self.closed = True
+            try:
+                self.sock.close()
+            except Exception:
+                pass
+
+
+class WorkerConnectionPool:
+    """Thread-safe blocking TCP/TLS connection pool for worker-side pipelines."""
+
+    def __init__(
+        self,
+        max_per_endpoint: int = 4,
+        connect_timeout: float = 15.0,
+        idle_ttl: float = 120.0,
+        tls_enabled: bool = False,
+        ca_file: Optional[str] = None,
+        verify_hostname: bool = True,
+    ):
+        self.max_per_endpoint = max(1, max_per_endpoint)
+        self.connect_timeout = connect_timeout
+        self.idle_ttl = idle_ttl
+        self.tls_context = PipelineSecurity.build_tls_context(
+            enabled=tls_enabled,
+            ca_file=ca_file,
+            verify_hostname=verify_hostname,
+        )
+        self._idle: Dict[str, Deque[PooledSocket]] = defaultdict(deque)
+        self._active: Dict[str, int] = defaultdict(int)
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _parse_endpoint(endpoint: str) -> tuple[str, int]:
+        if endpoint.startswith("["):
+            host_part, port_part = endpoint.rsplit(":", 1)
+            return host_part.strip("[]"), int(port_part)
+        host, port = endpoint.rsplit(":", 1)
+        return host, int(port)
+
+    def acquire(self, endpoint: str) -> PooledSocket:
+        now = time.monotonic()
+        with self._lock:
+            bucket = self._idle[endpoint]
+            while bucket:
+                conn = bucket.popleft()
+                if not conn.closed and (now - conn.last_used) <= self.idle_ttl:
+                    self._active[endpoint] += 1
+                    return conn
+                conn.close()
+
+            if self._active[endpoint] >= self.max_per_endpoint:
+                raise RuntimeError(f"Connection pool exhausted for {endpoint}")
+            self._active[endpoint] += 1
+
+        host, port = self._parse_endpoint(endpoint)
+        raw_sock: Optional[socket.socket] = None
+        try:
+            raw_sock = socket.create_connection((host, port), timeout=self.connect_timeout)
+            raw_sock.settimeout(None)
+            if self.tls_context is not None:
+                raw_sock = self.tls_context.wrap_socket(raw_sock, server_hostname=host)
+            return PooledSocket(endpoint, raw_sock)
+        except Exception:
+            if raw_sock is not None:
+                try:
+                    raw_sock.close()
+                except Exception:
+                    pass
+            with self._lock:
+                self._active[endpoint] = max(0, self._active[endpoint] - 1)
+            raise
+
+    def release(self, conn: PooledSocket) -> None:
+        with self._lock:
+            self._active[conn.endpoint] = max(0, self._active[conn.endpoint] - 1)
+            if not conn.closed and len(self._idle[conn.endpoint]) < self.max_per_endpoint:
+                conn.last_used = time.monotonic()
+                self._idle[conn.endpoint].append(conn)
+                return
+        conn.close()
+
+    @contextmanager
+    def connection(self, endpoint: str):
+        conn = self.acquire(endpoint)
+        try:
+            yield conn
+        except Exception:
+            conn.close()
+            raise
+        finally:
+            self.release(conn)
+
+    def close_all(self) -> None:
+        with self._lock:
+            conns = [c for bucket in self._idle.values() for c in bucket]
+            self._idle.clear()
+            self._active.clear()
+        for conn in conns:
+            conn.close()
+
+
+class ParallelComputePipeline(BaseComputePipeline):
+    """Concrete multi-threaded CPU/GPU compute pipeline for SHAC worker tasks."""
+
+    def __init__(
+        self,
+        node_name: str = "node-worker",
+        cpu_workers: Optional[int] = None,
+        gpu_workers: Optional[int] = None,
+        max_queue_size: int = 128,
+        workspace_root: Optional[str] = None,
+    ):
+        super().__init__(
+            cpu_workers=cpu_workers,
+            gpu_workers=gpu_workers,
+            max_queue_size=max_queue_size,
+        )
+        self.node_name = node_name
+        self.workspace_root = workspace_root or os.path.join(os.getcwd(), ".shac_workspaces")
+        os.makedirs(self.workspace_root, exist_ok=True)
+
+    def _task_workspace(self, task_id: str) -> str:
+        safe_id = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in task_id)[:48] or "task"
+        path = os.path.join(self.workspace_root, safe_id)
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    @staticmethod
+    def _allocate_free_port() -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            return int(s.getsockname()[1])
+
+    def detect_capabilities(self) -> Dict[str, Any]:
+        import importlib.util
+        import shutil
+
+        ram_gb = 0.0
+        try:
+            import psutil  # type: ignore
+
+            ram_gb = round(psutil.virtual_memory().total / (1024 ** 3), 2)
+        except Exception:
+            pass
+
+        tools = [
+            t for t in ("python", "node", "npm", "git", "kaggle", "docker", "nvidia-smi")
+            if shutil.which(t) is not None
+        ]
+        py_pkgs = [
+            p for p in ("pandas", "numpy", "torch", "sklearn", "requests", "flask", "fastapi")
+            if importlib.util.find_spec(p) is not None
+        ]
+        tags = ["cpu"]
+        if self.hardware.gpu_count > 0:
+            tags.append("gpu")
+        if "node" in tools or "npm" in tools:
+            tags.append("web")
+        if "kaggle" in tools or "pandas" in py_pkgs:
+            tags.append("data")
+        return {
+            "node_name": self.node_name,
+            "os": platform.system().lower(),
+            "cpu_cores": self.hardware.cpu_cores,
+            "cpu_workers": self.cpu_workers,
+            "gpu_count": self.hardware.gpu_count,
+            "gpu_names": list(self.hardware.gpu_names),
+            "gpu_workers": self.gpu_workers,
+            "ram_gb": ram_gb,
+            "tools": tools,
+            "python_packages": py_pkgs,
+            "tags": tags,
+        }
+
+    def execute_task(self, task: TaskRequest) -> TaskResult:
+        act = task.action
+        args = task.arguments
+        if not task.approved:
+            return TaskResult(
+                task_id=task.task_id,
+                action=act,
+                status="rejected",
+                result="rejected by node",
+            )
+
+        task_dir = self._task_workspace(task.task_id)
+        stdout = ""
+        stderr = ""
+        result = f"approved: {act} executed"
+
+        if act in ("shell.exec", "cmd.run", "powershell.run", "bash.run"):
+            cmd = str(args.get("command", ""))
+            try:
+                res = subprocess.run(
+                    cmd, shell=True, cwd=task_dir, capture_output=True, text=True,
+                    timeout=int(args.get("timeout", 120)),
+                )
+                stdout, stderr = res.stdout, res.stderr
+                result = f"exit code: {res.returncode}"
+            except Exception as exc:
+                stderr = str(exc)
+                result = "shell execution failed"
+
+        elif act == "git.clone":
+            repo_url = str(args.get("repo_url", "")).strip()
+            target_dir = str(args.get("target_dir", "")).strip()
+            cmd_parts = ["git", "clone", repo_url]
+            if target_dir:
+                cmd_parts.append(target_dir)
+            try:
+                res = subprocess.run(cmd_parts, cwd=task_dir, capture_output=True, text=True, timeout=180)
+                stdout, stderr = res.stdout, res.stderr
+                result = f"git clone exit: {res.returncode}"
+            except Exception as exc:
+                stderr = str(exc)
+                result = "git clone failed"
+
+        elif act in ("file.create", "file.write"):
+            fpath = str(args.get("path", "file.txt"))
+            content = str(args.get("content", ""))
+            try:
+                pdir = os.path.dirname(fpath)
+                if pdir:
+                    os.makedirs(pdir, exist_ok=True)
+                with open(fpath, "w", encoding="utf-8") as handle:
+                    handle.write(content)
+                result = f"file written: {fpath} ({len(content)} bytes)"
+            except Exception as exc:
+                stderr = str(exc)
+                result = "file write failed"
+
+        elif act == "file.read":
+            fpath = str(args.get("path", ""))
+            try:
+                with open(fpath, "r", encoding="utf-8") as handle:
+                    stdout = handle.read()
+                result = f"file read OK: {fpath}"
+            except Exception as exc:
+                stderr = str(exc)
+                result = "file read failed"
+
+        elif act == "file.delete":
+            fpath = str(args.get("path", ""))
+            try:
+                if os.path.exists(fpath):
+                    os.remove(fpath)
+                    result = f"file deleted: {fpath}"
+                else:
+                    result = f"file not found: {fpath}"
+            except Exception as exc:
+                stderr = str(exc)
+                result = "file delete failed"
+
+        elif act == "file.list":
+            dpath = str(args.get("path", "."))
+            try:
+                items = os.listdir(dpath)
+                stdout = "\n".join(items)
+                result = f"listed {len(items)} items"
+            except Exception as exc:
+                stderr = str(exc)
+                result = "list failed"
+
+        elif act == "dir.create":
+            dpath = str(args.get("path", ""))
+            try:
+                os.makedirs(dpath, exist_ok=True)
+                result = f"dir created: {dpath}"
+            except Exception as exc:
+                stderr = str(exc)
+                result = "dir create failed"
+
+        elif act in ("python.exec", "custom.script"):
+            code = str(args.get("code", ""))
+            script_path = os.path.join(task_dir, "_shac_task.py")
+            with open(script_path, "w", encoding="utf-8") as handle:
+                handle.write(code)
+            env = os.environ.copy()
+            env["SHAC_TASK_ID"] = task.task_id
+            env["SHAC_STEP_ID"] = str(args.get("step_id", ""))
+            env["SHAC_PORT"] = str(self._allocate_free_port())
+            env["SHAC_WORKSPACE"] = task_dir
+            if "upstream_context" in args:
+                env["SHAC_UPSTREAM_CONTEXT"] = json.dumps(args["upstream_context"])
+            try:
+                res = subprocess.run(
+                    [sys.executable, script_path],
+                    cwd=task_dir,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=int(args.get("timeout", 120)),
+                )
+                stdout, stderr = res.stdout, res.stderr
+                result = "python code executed OK" if res.returncode == 0 else f"python exit code: {res.returncode}"
+            except Exception as exc:
+                stderr = str(exc)
+                result = f"exec error: {exc}"
+
+        elif act == "system.capabilities":
+            caps = self.detect_capabilities()
+            stdout = json.dumps(caps)
+            result = "capabilities retrieved"
+
+        elif act == "system.info":
+            stdout = (
+                f"OS: {platform.system()} {platform.release()}\n"
+                f"Platform: {platform.platform()}\n"
+                f"Python: {sys.version}\n"
+                f"CWD: {os.getcwd()}\n"
+                f"CPU Cores: {self.hardware.cpu_cores} (Pool: {self.cpu_workers})\n"
+                f"GPUs: {self.hardware.gpu_count} {self.hardware.gpu_names} (Pool: {self.gpu_workers})"
+            )
+            result = "system info retrieved"
+
+        elif act == "browser.search":
+            query = str(args.get("query", "")).strip()
+            if not query:
+                return TaskResult(
+                    task_id=task.task_id,
+                    action=act,
+                    status="rejected",
+                    result="search query is empty",
+                )
+            url = "https://www.google.com/search?q=" + quote_plus(query)
+            webbrowser.open(url, new=2)
+            result = f"search opened: {url}"
+
+        elif act == "browser.open":
+            url = str(args.get("url", "")).strip()
+            parsed = urlparse(url)
+            if parsed.scheme not in ("http", "https"):
+                return TaskResult(
+                    task_id=task.task_id,
+                    action=act,
+                    status="rejected",
+                    result="unsupported URL scheme",
+                )
+            webbrowser.open(url, new=2)
+            result = f"browser opened: {url}"
+
+        elif act in ("llm.infer", "ai.inference"):
+            prompt = str(args.get("prompt", "")).strip()
+            sys_prompt = str(
+                args.get("system_prompt", "You are an AI assistant in a distributed swarm.")
+            ).strip()
+            try:
+                req_data = json.dumps({
+                    "model": args.get("model", "llama3"),
+                    "prompt": prompt,
+                    "system": sys_prompt,
+                    "stream": False,
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    "http://127.0.0.1:11434/api/generate",
+                    data=req_data,
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    res_json = json.loads(resp.read().decode("utf-8"))
+                    stdout = res_json.get("response", "")
+                    result = "inference OK (ollama)"
+            except Exception:
+                stdout = f"[{self.node_name}] Received task: '{prompt[:100]}...'. Local AI runtime ready."
+                result = "ai inference recorded"
+
+        elif act == "http.fetch":
+            url = str(args.get("url", "")).strip()
+            parsed = urlparse(url)
+            if parsed.scheme not in ("http", "https"):
+                return TaskResult(
+                    task_id=task.task_id,
+                    action=act,
+                    status="rejected",
+                    result="unsupported URL scheme",
+                )
+            try:
+                with urllib.request.urlopen(url, timeout=15) as resp:
+                    stdout = resp.read().decode("utf-8", errors="replace")[:4096]
+                    result = f"HTTP {resp.status} OK"
+            except Exception as exc:
+                stderr = str(exc)
+                result = "http fetch failed"
+
+        elif act in ("screen.frame", "screen.mirror"):
+            try:
+                if os.name == "nt":
+                    ps_code = (
+                        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
+                        "$b = New-Object System.Drawing.Bitmap("
+                        "[System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width, "
+                        "[System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height); "
+                        "$g = [System.Drawing.Graphics]::FromImage($b); "
+                        "$g.CopyFromScreen(0,0,0,0,$b.Size); "
+                        "$ms = New-Object System.IO.MemoryStream; "
+                        "$b.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg); "
+                        "[Convert]::ToBase64String($ms.ToArray())"
+                    )
+                    res = subprocess.run(
+                        ["powershell", "-Command", ps_code],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                    )
+                    stdout = res.stdout.strip()
+                    result = "windows frame captured"
+                elif os.path.exists("/system/bin/screencap"):
+                    res = subprocess.run(["/system/bin/screencap", "-p"], capture_output=True, timeout=10)
+                    stdout = base64.b64encode(res.stdout).decode("ascii")
+                    result = "android frame captured"
+                else:
+                    res = subprocess.run(
+                        shlex.split("import -window root -"),
+                        capture_output=True,
+                        timeout=10,
+                    )
+                    stdout = base64.b64encode(res.stdout).decode("ascii")
+                    result = "linux frame captured"
+            except Exception as exc:
+                stderr = str(exc)
+                result = "screen frame capture failed"
+
+        return TaskResult(
+            task_id=task.task_id,
+            action=act,
+            status="accepted",
+            stdout=stdout,
+            stderr=stderr,
+            result=result,
+        )

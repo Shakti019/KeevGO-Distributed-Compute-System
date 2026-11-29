@@ -1,8 +1,10 @@
+import os
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPlainTextEdit, 
     QLineEdit, QPushButton, QMessageBox, QComboBox
 )
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QIcon
 from gui_pyqt.views.screen_mirror_dialog import ScreenMirrorWindow
 
 
@@ -19,6 +21,11 @@ class NodeTerminalWindow(QDialog):
         self.mirror_window = None
 
         self.setWindowTitle(f"Dedicated CLI // Node {node_id} ({address})")
+        icon_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "..", "assets", "icon.ico")
+        )
+        if os.path.exists(icon_path):
+            self.setWindowIcon(QIcon(icon_path))
         self.resize(900, 560)
         self.setMinimumSize(680, 420)
         

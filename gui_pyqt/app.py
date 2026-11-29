@@ -16,6 +16,10 @@ if sys.platform == "win32":
                 ctypes.windll.user32.SetProcessDPIAware()
             except Exception:
                 pass
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KeevGO.SHAC.Desktop")
+    except Exception:
+        pass
 
 os.environ["QT_AUTO_SCREEN_SCALE_FACTOR"] = "1"
 os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "1"
@@ -55,6 +59,9 @@ class SHACMainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("KeevGO")
+        icon_path = os.path.join(project_root, "assets", "icon.ico")
+        if os.path.exists(icon_path):
+            self.setWindowIcon(QIcon(icon_path))
         self.resize(1240, 820)
         self.setMinimumSize(980, 640)
 
@@ -311,6 +318,9 @@ def main():
     if hasattr(QtCore.Qt, "AA_UseHighDpiPixmaps"):
         QApplication.setAttribute(QtCore.Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
+    icon_path = os.path.join(project_root, "assets", "icon.ico")
+    if os.path.exists(icon_path):
+        app.setWindowIcon(QIcon(icon_path))
 
     # 4. Ultra-Crisp Native ClearType Enterprise Typography (Zero Blur)
     from PyQt6.QtGui import QFontDatabase

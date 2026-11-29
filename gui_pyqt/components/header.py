@@ -1,5 +1,7 @@
+import os
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QIcon
 
 
 class HeaderBar(QFrame):
@@ -15,7 +17,16 @@ class HeaderBar(QFrame):
         layout.setContentsMargins(18, 6, 18, 6)
         layout.setSpacing(12)
 
-        # 1. App Brand & Title (Clean KeevGO)
+        # 1. App Brand Icon & Title (Clean KeevGO)
+        icon_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "..", "assets", "icon.ico")
+        )
+        if os.path.exists(icon_path):
+            self.brand_icon = QLabel()
+            self.brand_icon.setFixedSize(24, 24)
+            self.brand_icon.setPixmap(QIcon(icon_path).pixmap(24, 24))
+            layout.addWidget(self.brand_icon)
+
         self.title_label = QLabel()
         self.title_label.setObjectName("appTitle")
         self.title_label.setTextFormat(Qt.TextFormat.RichText)

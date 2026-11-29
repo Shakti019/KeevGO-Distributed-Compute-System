@@ -19,6 +19,7 @@ class ServerSession:
         self.node_name = None
         self.channel_id = None
         self.accepted = False
+        self.capabilities = {}
         self.write_lock = asyncio.Lock()
         self.last_seen = time.monotonic()
 
@@ -570,6 +571,11 @@ class SHACServer:
             await session.send(reply(message, "error", {"error": "Node is not accepted."}))
             return
         payload = message["payload"]
+        if payload.get("action") == "system.capabilities" and payload.get("stdout"):
+            try:
+                session.capabilities = json.loads(payload["stdout"])
+            except Exception:
+                pass
         self._record("task_response", task_id=payload.get("task_id"), node_id=session.node_id,
                      node_name=session.node_name, status=payload.get("status"),
                      result=payload.get("result"), action=payload.get("action"))
@@ -582,11 +588,17 @@ class SHACServer:
             try:
                 self.on_task_response({
                     "task_id": payload.get("task_id"),
+                    "step_id": payload.get("step_id", ""),
                     "node_id": session.node_id,
                     "node_name": session.node_name,
+                    "from": session.node_id,
                     "status": payload.get("status"),
+                    "stdout": payload.get("stdout", ""),
+                    "stderr": payload.get("stderr", ""),
                     "result": payload.get("result", ""),
-                    "action": payload.get("action", "")
+                    "action": payload.get("action", ""),
+                    "executor": payload.get("executor", "cpu"),
+                    "sha256": payload.get("sha256", ""),
                 })
             except Exception:
                 pass

@@ -193,7 +193,8 @@ class SwarmBridge(QObject):
                             "id": getattr(session, 'node_id', '') or "NODE",
                             "name": node_name,
                             "addr": addr_str,
-                            "status": "Accepted"
+                            "status": "Accepted",
+                            "capabilities": getattr(session, 'capabilities', {}) or {},
                         })
 
                 # Thread-safe snapshot copy of pending requests

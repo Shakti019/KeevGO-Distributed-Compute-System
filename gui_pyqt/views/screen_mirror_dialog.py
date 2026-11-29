@@ -1,11 +1,12 @@
 import base64
+import os
 import time
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, 
     QComboBox, QFrame
 )
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QPixmap, QImage
+from PyQt6.QtGui import QPixmap, QImage, QIcon
 
 
 class ScreenMirrorWindow(QDialog):
@@ -23,6 +24,11 @@ class ScreenMirrorWindow(QDialog):
         self.is_mirroring = False
 
         self.setWindowTitle(f"Realtime Visual Screen Mirror // Node {node_id} ({address})")
+        icon_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "..", "assets", "icon.ico")
+        )
+        if os.path.exists(icon_path):
+            self.setWindowIcon(QIcon(icon_path))
         self.resize(960, 600)
         self.setMinimumSize(640, 400)
 

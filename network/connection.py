@@ -1,33 +1,60 @@
+import time
+import uuid
+from typing import Optional, Union
+
+
 class Connection:
-    def __init__ (self, transport, connection_id=None):
+    """Async connection wrapper over a Transport instance with pool lifecycle metadata."""
+
+    def __init__(self, transport, connection_id: Optional[str] = None):
         self.transport = transport
-        self.connection_id = connection_id
-        self.node_id=None
-        self.channel_id=None
-        self.session_id=None
-        self.connected=False
-        self.autheticated=False
-        self.authrized=False
+        self.connection_id = connection_id or uuid.uuid4().hex
+        self.node_id: Optional[str] = None
+        self.channel_id: Optional[str] = None
+        self.session_id: Optional[str] = None
+        self.connected = False
+        self.authenticated = False
+        self.authorized = False
+        self.in_use = False
+        self.created_at = time.monotonic()
+        self.last_used = self.created_at
 
-    async def connect(self,address):
+    async def connect(self, address: str) -> None:
         await self.transport.connect(address)
-        self.connected=True
+        self.connected = True
+        self.last_used = time.monotonic()
 
-    async def send(self,message):
+    async def send(self, message: Union[bytes, str]) -> None:
         if not self.connected:
-            raise Exception("Connection is not established.")
-        self.transport.send(message)
+            raise ConnectionError("Connection is not established.")
+        await self.transport.send(message)
+        self.last_used = time.monotonic()
 
-    async def receive(self):
+    async def receive(self) -> Optional[bytes]:
         if not self.connected:
-            raise Exception("Connection is not established.")
-        return await self.transport.receive()
+            raise ConnectionError("Connection is not established.")
+        data = await self.transport.receive()
+        if data is None:
+            self.connected = False
+        else:
+            self.last_used = time.monotonic()
+        return data
 
-    def close(self):
-        if self.connected:
-            self.transport.close()
-            self.connected=False
+    def is_healthy(self, idle_ttl: float = 120.0) -> bool:
+        if not self.connected or not getattr(self.transport, "connected", True):
+            return False
+        return (time.monotonic() - self.last_used) <= idle_ttl
 
-    def __str__ (self):
-        return f"Connection(id={self.connection_id}, node_id={self.node_id}, channel_id={self.channel_id}, session_id={self.session_id}, connected={self.connected}, authenticated={self.autheticated}, authorized={self.authrized})"
-    
+    async def close(self) -> None:
+        try:
+            await self.transport.close()
+        finally:
+            self.connected = False
+            self.in_use = False
+
+    def __str__(self) -> str:
+        return (
+            f"Connection(id={self.connection_id}, node_id={self.node_id}, "
+            f"channel_id={self.channel_id}, connected={self.connected}, "
+            f"authenticated={self.authenticated}, authorized={self.authorized})"
+        )
