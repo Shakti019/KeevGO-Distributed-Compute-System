@@ -1,150 +1,194 @@
-SHAC
-====
+<div align="center">
+  <img src="assets/icon.png" alt="KeevGO Logo" width="92" />
+  <h1>KeevGO — Distributed Compute, AI Browser &amp; Multi-Tree Swarm System</h1>
+  <p>
+    <b>Zero-Install 1-Line Worker Bootstrap • Master-Consented Full OS &amp; HD Remote Control • 3-Tier Hybrid AI Browser • Prompt-Driven Multi-Tree Qwen 2.5 Coder Orchestration</b>
+  </p>
+  <p>
+    <code>Python 3.10–3.14</code> • <code>PyQt6 Pitch-Black Control Plane</code> • <code>Qwen 2.5 Coder 1.5B (GGUF)</code> • <code>SHA-256 Chunked App Transfer</code> • <code>4-Pool DAG Execution</code>
+  </p>
+</div>
 
-SHAC now has two interfaces over the same networking core:
+---
 
-- Desktop UI: dark, resizable Tkinter control panel.
-- Terminal CLI: short commands, colored status output, server logs, and chat.
+## 1. Vision & Core Philosophy
 
-## SHAC owner security
+**KeevGO** turns any collection of Windows/Linux laptops, desktops, and edge machines into a **unified, Master-consented distributed compute & automation mesh**—without requiring workers to clone a repository, install dependencies, or keep fragile terminal windows open.
 
-The first SHAC launch creates a local owner token in `.shac-master-token`. The token is stored as a SHA-256 digest and is required for owner-side server startup and remote channel creation. Save the token when it is shown; friend bootstrap strings never contain it. If the token is lost, stop SHAC and remove `.shac-master-token` to create a new one.
+1. **Zero-Friction Onboarding**: Paste a single compressed `python -c "..."` invite (`< 8,191` chars, safe for Windows CMD/PowerShell). Once approved by the Master Gatekeeper, the worker detaches from the terminal, transfers its own control UI, and persists across the session.
+2. **Application Transfer Over Raw Shell Hacks**: Instead of relying on brittle one-off commands, KeevGO **chunks, SHA-256 verifies, transfers, and launches full standalone desktop applications** (`worker/device_agent_tab.py`, `worker/ai_browser.py`) directly onto connected devices.
+3. **Hybrid Browser + Deep OS Execution**: Automation does not stop at the browser DOM or at the shell—KeevGO unifies **web navigation, search, DOM extraction, download, and multipart upload** with **isolated Python/shell execution, OS telemetry, process/window inspection, and HD screen/input control**.
+4. **Authorized, Context-Aware Multi-Tree AI**: Local **Qwen 2.5 Coder 1.5B** operates under KeevGO's explicit **Authorized Execution Policy** (never refusing Gatekeeper-approved OS/browser tasks), receives live per-device telemetry + success/failure history, sizes code budgets dynamically, executes parallel per-device sub-trees, and repairs failing files directly from real runtime `stderr` tracebacks.
 
-This owner token protects the SHAC control plane. It does not replace friend approval: every node task still requires explicit approval on that node.
+---
 
-## Desktop UI
+## 2. Engineering Problems Solved
 
-From the project folder:
+| Challenge | KeevGO Solution |
+| :--- | :--- |
+| **Closing worker terminal kills connection** | `bootstrap_generator.py` spawns a detached worker process + auto-deploys `worker/device_agent_tab.py` so control & monitoring move directly onto the standalone desktop tab. |
+| **Screen mirror / remote control drops on reconnection** | `network/server.py` enforces a thread-safe session lock, evicts stale duplicate `node_id` sessions cleanly, and uses `heartbeat_interval=10s` / `heartbeat_timeout=35s`. |
+| **Windows CMD 8,191-char command limit** | `BootstrapGenerator` compresses the self-contained worker runtime with `LZMA + Base64`, keeping generated invite commands strictly under `8,191` characters. |
+| **Missing `psutil` / `Playwright` / `PyQt6` on worker PCs** | Multi-tier fallbacks everywhere: `OSController` falls back to `ctypes`/`wmic`/`tasklist`/`/proc`; `HybridBrowserEngine` falls back `Playwright → Chrome/Edge CDP → Stdlib urllib/HTMLParser`; worker UIs use stdlib `Tkinter`. |
+| **PyQt6 vs `llama-cpp-python` ABI/environment split** | `models/runner.py` includes `_SubprocessLlamaBridge`, transparently bridging `.venv` (PyQt6 GUI) to `anaconda3` (`llama-cpp-python 0.3.36`) with a warm persistent GGUF process. |
+| **Generic LLM "OS security risk" refusals** | `models/context_memory.py` enforces `AUTHORIZED_EXECUTION_POLICY` + `is_refusal_response()` guards, shifting security to runtime sandbox boundaries (`.shac_workspaces/<task_id>/`, path-traversal checks, HTTP/HTTPS URL validation, SHA-256 verification). |
+| **Deployed app launch race & CLI mismatch** | `bridge.py` transfers dependencies *before* entrypoints (`ai_browser.py` last), and `ai_browser.py` parses both `[endpoint, control_state_file]` positional args and `--endpoint`/`--headless` flags. |
 
-```powershell
-.\.venv\Scripts\python.exe gui_pyqt/app.py
+---
+
+## 3. Deep System Architecture
+
+```mermaid
+flowchart TB
+    subgraph MASTER["Master Control Plane (PyQt6 Pitch-Black GUI / CLI)"]
+        GUI["gui_pyqt/views/*<br/>Dashboard • Swarm AI Chat • Multi-Screen Wall • Logs"]
+        BRIDGE["gui_pyqt/bridge.py<br/>SwarmBridge (State, Task Dispatch, App Deploy)"]
+        NET["network/server.py<br/>TCP + TLS Relay • Gatekeeper • Heartbeat • Session Lock"]
+        AI["models/<br/>Qwen 2.5 Coder 1.5B • MultiTreeExecutor • DAGScheduler • ContextMemory"]
+        GUI <--> BRIDGE <--> NET
+        GUI <--> AI
+        AI --> BRIDGE
+    end
+
+    subgraph WORKER["Connected Worker Device (Zero-Install Bootstrap)"]
+        BOOT["bootstrap/bootstrap_generator.py & runtime_worker.py<br/>4 Execution Pools: cpu_pool | gpu_pool | io_pool | media_pool"]
+        HYB["worker/hybrid_executor.py<br/>Sandbox .shac_workspaces/<task_id>/ • file.write/read/list/chunk • python/shell/os"]
+        BROW["worker/ai_browser_engine.py<br/>Tier 1: Playwright → Tier 2: Chrome/Edge CDP → Tier 3: Stdlib HTTP/DOM"]
+        TAB["worker/device_agent_tab.py<br/>#000000 Borderless UI • Heartbeat Wave • Live Stage & Log Tail"]
+        APP["worker/ai_browser.py<br/>Transferable Hybrid AI Browser + OS Executor Window"]
+        BOOT --> HYB --> BROW
+        BOOT -->|app.deploy_chunk + app.launch| TAB
+        BOOT -->|app.deploy_chunk + app.launch| APP
+        APP --> HYB
+    end
+
+    NET <== "Newline-Delimited Encrypted/Authenticated TCP" ==> BOOT
 ```
 
-The UI provides:
+---
 
-- Start and stop LAN server controls.
-- LAN address and port configuration.
-- Channel creation and one-click bootstrap copy.
-- Connected device and pending request status.
-- Allow/reject controls for friend requests.
-- Broadcast chat and live log panels.
-- Integrated command palette with `s`, `c`, `allow`, `reject`, `nodes`, and `help`.
-- LAN/Internet transport selector with separate local and public endpoint fields.
-- Channel details showing the generated transport type.
-- **AI Compute Models Engine**: Integrated GGUF model registry, 1-click weight downloader, custom model registration, and distributed swarm inference routing.
-- **Fine-Tuning Blueprint**: LoRA/QLoRA configuration and Alpaca/ChatML dataset export hooks.
+## 4. Layer-by-Layer Architecture Breakdown
 
-The UI uses only Python's standard library, including Tkinter.
+### A. Control Plane, Security & Networking (`network/`, `security/`, `gui_pyqt/`)
+- **Gatekeeper & Master Token**: Owner control-plane authentication via `.shac-master-token` (SHA-256 digest), paired with **1-time Master Gatekeeper approval** for every joining device.
+- **Session Lifecycle (`network/server.py`)**: Thread-safe `get_state_snapshot()`, duplicate `node_id` eviction on reconnect, and resilient `10s` heartbeat intervals (`35s` timeout) prevent phantom disconnects during heavy screen-mirroring or remote-input bursts.
+- **Master Dashboard (`gui_pyqt/views/dashboard_view.py`)**: Live **Connected Swarm Fleet** table with one-click per-device controls:
+  - **CLI**: Dedicated interactive terminal dialog (`node_terminal_dialog.py`).
+  - **Mirror**: HD JPEG screen mirroring + remote mouse/keyboard control.
+  - **Tab**: Pushes and launches `worker/device_agent_tab.py`.
+  - **Web**: Pushes and launches `worker/ai_browser.py` + engine + executor bundle.
 
-## Themed CLI
+### B. Zero-Install Bootstrap & 4-Pool Runtime (`bootstrap/`)
+- **`bootstrap/bootstrap_generator.py`**: Generates self-contained `LZMA + Base64` worker invite strings strictly `< 8,191` chars.
+- **`bootstrap/pipeline_base.py`**: Routes tasks into 4 dedicated execution pools (`cpu_pool`, `gpu_pool`, `io_pool`, `media_pool`) with isolated `.shac_workspaces/<task_id>/` directories.
+- **`bootstrap/screen_mirror.py` & `bootstrap/remote_control.py`**: HD JPEG frame chunking (`screen.frame` / `screen.mirror`) and coordinate-mapped mouse/keyboard events (`input.mouse`, `input.key`) governed by `control_state.json`.
+- **`bootstrap/runtime_worker.py`**: Handles `app.deploy_chunk`, `app.launch`, `os.*`, `python.exec`, `shell.exec`, `screen.*`, and `input.*`.
 
-Open the command guide:
+### C. Transferable Worker Apps & Hybrid Executor (`worker/`)
+All worker-side runtime modules and transferable UIs live cleanly inside `worker/`:
+- **`worker/device_agent_tab.py`**:
+  - Seamless **Pure Pitch Black (`#000000`)** borderless Tkinter window with KeevGO branding (`assets/icon.ico`, `assets/icon.png`).
+  - Animated real-time **heartbeat wave** (oscillates while connected, freezes and auto-closes tab on disconnect).
+  - Live CPU/RAM graph, top processes, and real-time stage/log polling (`worker_status.json` showing `● SYNCED | <stage>:<status>` + `agent_events.log` tailing).
+- **`worker/ai_browser_engine.py`**:
+  - **Tier 1 (`Playwright`)**: Full Chromium SPA/JS rendering, DOM interaction, downloads, and uploads.
+  - **Tier 2 (`Chrome/Edge CDP`)**: Local browser binary & remote-debugging detection.
+  - **Tier 3 (`Stdlib HTTP + CookieJar + HTMLParser`)**: Zero-dependency fallback (`_DOMExtractor` with `close()` flushing unclosed tags on malformed HTML, `validate_http_url()` blocking `file://`/`javascript:`, multipart `upload_file()`, atomic `.part` `download_file()`).
+- **`worker/hybrid_executor.py`**:
+  - Standalone-safe (works both inside the repo and inside deployed `.shac_apps/ai_browser/`).
+  - Unified dispatch for `browser.*`, `file.write`, `file.read`, `file.list`, `file.push_chunk`, `file.pull_chunk` (SHA-256 verified + `_safe_workspace_path` path-traversal guard), `os.telemetry`, `os.processes`, `os.windows`, `os.launch`, `python.exec` (supports both inline `code` and workspace `file_path`), and `shell.exec` with full `traceback` code traces.
+- **`worker/ai_browser.py`**:
+  - Pitch-Black `#000000` transferable desktop browser & OS executor with **Manual Mode** and **AI Mode** (`_default_agent_runner` / `HybridBrowserOSAgent`), URL/Search/AI omnibar, `Browser & DOM` / `OS & Code Executor` / `Transfers & Logs` tabs, plus **Minimize** and **Close** controls.
 
-```powershell
-python -m cli.shac
-```
+### D. Autonomous AI Orchestrator, Memory & Multi-Tree Engine (`models/`)
+- **`models/context_memory.py`**:
+  - `AUTHORIZED_EXECUTION_POLICY` & `is_refusal_response()`.
+  - `ExecutionMemoryStore` & `DeviceContextSnapshot`: Live CPU/RAM/disk, tools, and per-node **success & failure history**.
+  - `CodeBudgetEstimator`: Allocates `micro`, `module`, or `multi_file_project` token & file budgets before code generation.
+- **`models/multi_tree_executor.py`**:
+  - **`execute_prompt_multitree()`**: Decomposes user prompts into per-device roles, dynamic `files`, and `verify_steps` (`architect` → `build_files` → `execute_and_verify` → `verify_branch`).
+  - **Live Error-Trace Repair (`_repair_branch_with_llm`)**: Captures real runtime `stderr` tracebacks and workspace files, prompts **Qwen 2.5 Coder 1.5B** to patch only the broken file(s) via `file.write`, and re-runs verification without halting healthy branches.
+- **`models/dag_scheduler.py` & `models/agent_orchestrator.py`**: Kahn's cycle-free topological sort, per-device CPU/GPU slot leases, `resource_key` mutexes, and `SHAC_UPSTREAM_CONTEXT` chaining.
+- **`models/runner.py`**: Loads local GGUF models (`models/weights/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf`) directly via `llama-cpp-python`, or automatically bridges to `anaconda3` via `_SubprocessLlamaBridge` when `.venv` lacks `llama_cpp`.
+- **`models/fine_tune_qwen.py`**: Generates LoRA/QLoRA training datasets including multi-node DAG, Hybrid Browser+OS, and policy-compliant execution examples.
 
-Start a LAN server:
+---
 
-```powershell
-python -m cli.shac s start --lan 8765 10.47.4.81
-```
-
-Create a channel:
-
-```powershell
-python -m cli.shac c create 10.47.4.81:8765
-```
-
-## Internet raw TCP mode
-
-The same machine-to-machine relay can bind to all interfaces and advertise a public host:
-
-```powershell
-python -m cli.shac s start --internet 8765 public.example.com
-python -m cli.shac c create public.example.com:8765
-```
-
-This uses the existing newline-delimited SHAC protocol directly over TCP; it does not use HTTP or a third-party package. For a home computer, forward TCP `8765` from the router to this machine. If you do not control the router, run the SHAC server on a public VPS instead. Internet mode is currently raw TCP and should be protected with TLS before production or untrusted use.
-
-The channel command prints a self-contained `python -c ...` bootstrap command. A friend can paste it into PowerShell without installing SHAC or cloning this repository.
-
-LAN and Internet channel strings are generated from the same protocol but carry different transport metadata:
-
-- `lan`: advertises the computer's local Wi-Fi address.
-- `internet`: advertises the configured public IP or DNS host.
-
-All other behavior is shared: join approval, heartbeat, messaging, task consent, logs, and node management.
-
-When a friend requests access, the server console accepts:
+## 5. Repository Structure
 
 ```text
-y       allow oldest pending request
-n       reject oldest pending request
-/nodes  show accepted nodes
-/help   show server chat commands
-/quit   stop the server
+KeevGO-Distributed-Compute-System/
+├── Run_KeevGO.bat                 # Primary Windows one-click launcher
+├── Open_SHAC_GUI.cmd              # Environment selector (.venv / anaconda3 / Python) -> gui_pyqt/app.py
+├── assets/                        # KeevGO logos (icon.ico, icon.png)
+├── bootstrap/                     # Zero-install worker invite generator & 4-pool runtime
+│   ├── bootstrap_generator.py     # <8,191 char LZMA+Base64 command generator
+│   ├── pipeline_base.py           # cpu_pool, gpu_pool, io_pool, media_pool
+│   ├── remote_control.py          # Remote mouse/keyboard input controller
+│   ├── runtime_worker.py          # Worker execution loop & app launcher
+│   └── screen_mirror.py           # HD JPEG chunked screen capture
+├── cli/                           # Terminal CLI (python -m cli.shac)
+├── gui_pyqt/                      # PyQt6 Pitch-Black Master Control Plane
+│   ├── app.py                     # Main GUI entrypoint
+│   ├── bridge.py                  # SwarmBridge (tasks, deploy_device_tab, deploy_ai_browser)
+│   └── views/                     # Dashboard, Swarm AI Chat, Multi-Screen Wall, Logs
+├── models/                        # Local AI Brain & Multi-Tree Orchestration
+│   ├── agent_orchestrator.py      # AutonomousSwarmOrchestrator (DAG + Qwen 2.5 Coder)
+│   ├── context_memory.py          # Authorized Policy, ExecutionMemoryStore, CodeBudgetEstimator
+│   ├── dag_scheduler.py           # Deadlock-free Kahn DAGScheduler + NodeCapability
+│   ├── fine_tune_qwen.py          # Qwen 2.5 Coder dataset generator & LoRA hooks
+│   ├── hybrid_agent.py            # HybridBrowserOSAgent (Browser + OS + self-healing)
+│   ├── multi_tree_executor.py     # Parallel multi-device sub-trees & traceback repair
+│   ├── runner.py                  # GGUF loader + _SubprocessLlamaBridge
+│   └── weights/                   # Local GGUF weights (qwen2.5-coder-1.5b-instruct-q4_k_m.gguf)
+├── network/                       # TCP/TLS relay server, Gatekeeper & session management
+├── security/                      # Master SHA-256 tokens & crypto helpers
+├── worker/                        # Dedicated worker modules & transferable desktop apps
+│   ├── ai_browser.py              # Transferable Pitch-Black Hybrid AI Browser & OS UI
+│   ├── ai_browser_engine.py       # 3-Tier Browser Engine (Playwright -> CDP -> Stdlib)
+│   ├── app_deployer.py            # SHA-256 chunked app bundler & receiver
+│   ├── device_agent_tab.py        # Pitch-Black Worker Control Tab + Heartbeat Wave
+│   ├── hybrid_executor.py         # Unified Browser + OS + File + Code executor
+│   └── os_controller.py           # Cross-platform OS telemetry, processes & windows
+└── tests/                         # Automated scenario, fallback & simulation test suites
 ```
 
-Type normal text at `master>` to broadcast to every accepted node in the active channel. Friends can send replies from their bootstrap chat prompt.
+---
 
-## Consented task requests
+## 6. Quick Start
 
-The networking layer now supports audited task requests without executing arbitrary remote code. Send a request to one node or all nodes:
+### Launch Master Control Plane (GUI)
+Double-click **`Run_KeevGO.bat`** or run from PowerShell:
+```powershell
+.\Run_KeevGO.bat
+```
+1. Click **Generate New Invite** and **Copy Worker Invite to Clipboard**.
+2. Paste and run the invite command on any target PC (or another local terminal).
+3. Approve the device in **Gatekeeper Access Approvals**.
+4. In **Connected Swarm Fleet**, click **CLI**, **Mirror**, **Tab**, or **Web**, or open **Swarm AI Chat** to run prompts across selected nodes using **Qwen 2.5 Coder 1.5B**.
+
+### Launch via CLI
+```powershell
+python -m cli.shac s start --lan 8765 192.168.0.102
+python -m cli.shac c create 192.168.0.102:8765
+```
+
+---
+
+## 7. Verification & Test Suites
+
+Run the automated test suites to verify browser fallbacks, OS telemetry, worker UIs, app deployment, multi-tree orchestration, and live Qwen 2.5 Coder 1.5B inference:
 
 ```powershell
-python -m cli.shac t send 10.47.4.81:8765 SWARM-XXXX MASTER-CREDENTIAL all file.create '{"path":"example.txt"}'
+# 1. Compile check across all packages
+C:\Users\sonuk\anaconda3\python.exe -m compileall -q worker bootstrap network gui_pyqt models tests
+
+# 2. 10-Scenario Hybrid AI Browser + Deep OS & Anomaly Fallback Suite (10 tests)
+C:\Users\sonuk\anaconda3\python.exe tests/test_hybrid_browser_os_10_scenarios.py
+
+# 3. 4-Device Parallel Multi-Tree, File Handles, Traces & Live Qwen Repair Suite (7 tests)
+C:\Users\sonuk\anaconda3\python.exe tests/test_multitree_4device_simulation.py
+
+# 4. OS Fallbacks & Pitch-Black Worker Tab UI Suite (4 tests)
+C:\Users\sonuk\anaconda3\python.exe tests/test_os_fallbacks_and_tab_ui.py
 ```
-
-The friend sees an approval prompt in the bootstrap window. The server records the request and response in `shac.log`. At this stage, the request is consent and audit only; browser control, file workers, process execution, and AI training workers are deliberately not installed yet.
-
-The first restricted worker is `browser.search`. After the friend approves, the standalone runtime opens the search in the friend's default browser:
-
-```powershell
-python -m cli.shac t send 10.47.4.81:8765 SWARM-XXXX MASTER-CREDENTIAL all browser.search '{"query":"Python asyncio networking"}'
-```
-
-This does not read browser history, cookies, passwords, page contents, or downloads. It only opens the explicitly requested search URL and returns the URL in the audit log.
-
-## Connection health
-
-Accepted connections use a standard-library heartbeat. The server sends periodic `ping` frames, clients return `pong`, and sessions that stop responding are disconnected and recorded in `shac.log` as `heartbeat_timeout` events. This improves LAN reliability and is required before Internet relay mode.
-
-## LAN checklist
-
-1. Keep both devices on the same Wi-Fi network.
-2. Use the host's LAN IPv4 address, not `127.0.0.1`.
-3. Allow inbound TCP `8765` in Windows Firewall.
-4. Start the server before creating a channel.
-5. Use the same endpoint port for channel creation and the generated invitation.
-
-## Phone timeout troubleshooting
-
-If the phone reports a timeout, first confirm that the server is actually listening:
-
-```powershell
-python -m cli.shac s start --lan 8765 10.47.4.81
-```
-
-Keep that terminal open. In a second PowerShell window, run:
-
-```powershell
-Test-NetConnection 10.47.4.81 -Port 8765
-```
-
-The result must contain `TcpTestSucceeded : True` before testing from the phone.
-
-If it is `False`, open PowerShell **as Administrator** and create the inbound rule:
-
-```powershell
-New-NetFirewallRule -DisplayName "SHAC LAN 8765" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Any
-```
-
-The current Wi-Fi network may be marked `Public`. For a trusted private home network, you can change only the active Wi-Fi profile:
-
-```powershell
-Set-NetConnectionProfile -InterfaceAlias "Wi-Fi" -NetworkCategory Private
-```
-
-Do not use `127.0.0.1` in the phone invitation. Use the computer's current Wi-Fi IPv4 address, for example `10.47.4.81`. Guest Wi-Fi and router AP/client isolation can still block phone-to-computer traffic even when the firewall is configured; test with the phone and computer on the same non-guest network.
-
