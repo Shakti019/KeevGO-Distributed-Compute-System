@@ -8,7 +8,8 @@ with Dedicated Remote CLI and Visual Screen Mirroring.
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, 
     QLineEdit, QFrame, QMessageBox, QApplication, QPlainTextEdit,
-    QTableWidget, QTableWidgetItem, QHeaderView, QStackedWidget
+    QTableWidget, QTableWidgetItem, QHeaderView, QStackedWidget,
+    QScrollArea, QSizePolicy
 )
 from PyQt6.QtCore import pyqtSignal, Qt
 from gui_pyqt.components.stat_card import StatCard
@@ -39,8 +40,21 @@ class DashboardView(QWidget):
         self.open_terminals = {}
         self.open_mirrors = {}
 
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(20, 20, 20, 20)
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.setSpacing(0)
+
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        outer_layout.addWidget(scroll_area)
+
+        content_widget = QWidget()
+        scroll_area.setWidget(content_widget)
+
+        main_layout = QVBoxLayout(content_widget)
+        main_layout.setContentsMargins(20, 18, 20, 18)
         main_layout.setSpacing(14)
 
         # -------------------------------------------------------------
@@ -107,6 +121,7 @@ class DashboardView(QWidget):
         # -------------------------------------------------------------
         control_card = QFrame()
         control_card.setObjectName("cardSurface")
+        control_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         control_layout = QVBoxLayout(control_card)
         control_layout.setContentsMargins(18, 16, 18, 16)
         control_layout.setSpacing(12)
@@ -119,20 +134,25 @@ class DashboardView(QWidget):
         inputs_layout.setSpacing(10)
 
         self.mode_combo = QComboBox()
+        self.mode_combo.setMinimumHeight(34)
+        self.mode_combo.setMinimumWidth(145)
         self.mode_combo.addItems(["LAN (Local Wi-Fi)", "Internet (Raw TCP)"])
         self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
         inputs_layout.addWidget(self.mode_combo)
 
         self.host_combo = QComboBox()
-        self.host_combo.setMinimumWidth(240)
+        self.host_combo.setMinimumHeight(34)
+        self.host_combo.setMinimumWidth(180)
+        self.host_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         detected_ips = LANTransport.get_lan_ips()
         self.host_combo.addItem(f"0.0.0.0 (All Adapters - {LANTransport.get_lan_ip()})", "0.0.0.0")
         for ip in detected_ips:
             if ip != "0.0.0.0":
                 self.host_combo.addItem(f"{ip} (Wi-Fi / Ethernet)", ip)
-        inputs_layout.addWidget(self.host_combo)
+        inputs_layout.addWidget(self.host_combo, 1)
 
         self.port_input = QLineEdit()
+        self.port_input.setMinimumHeight(34)
         self.port_input.setPlaceholderText("Port")
         self.port_input.setText("8765")
         self.port_input.setFixedWidth(75)
@@ -140,11 +160,13 @@ class DashboardView(QWidget):
 
         self.btn_start_and_create = QPushButton("Start Gateway & Generate Invite")
         self.btn_start_and_create.setObjectName("primaryButton")
+        self.btn_start_and_create.setMinimumHeight(34)
         self.btn_start_and_create.clicked.connect(self._handle_start_and_create)
         inputs_layout.addWidget(self.btn_start_and_create)
 
         self.btn_stop = QPushButton("Stop Gateway")
         self.btn_stop.setObjectName("dangerButton")
+        self.btn_stop.setMinimumHeight(34)
         self.btn_stop.setEnabled(False)
         self.btn_stop.clicked.connect(self._handle_stop_server)
         inputs_layout.addWidget(self.btn_stop)
@@ -154,24 +176,27 @@ class DashboardView(QWidget):
         # Generated Bootstrap String Container
         self.bootstrap_box = QPlainTextEdit()
         self.bootstrap_box.setReadOnly(True)
-        self.bootstrap_box.setFixedHeight(60)
+        self.bootstrap_box.setMinimumHeight(68)
+        self.bootstrap_box.setMaximumHeight(88)
         self.bootstrap_box.setPlaceholderText("Click 'Start Gateway & Generate Invite' to generate your paste-ready worker bootstrap command...")
         control_layout.addWidget(self.bootstrap_box)
 
         copy_layout = QHBoxLayout()
-        copy_layout.setSpacing(10)
+        copy_layout.setSpacing(12)
 
         self.btn_copy = QPushButton("Copy Worker Invite to Clipboard")
         self.btn_copy.setObjectName("successButton")
+        self.btn_copy.setMinimumHeight(32)
         self.btn_copy.setEnabled(False)
         self.btn_copy.clicked.connect(self._copy_bootstrap)
         copy_layout.addWidget(self.btn_copy)
 
         self.lbl_bootstrap_status = QLabel("Gateway offline. Click Start Gateway to activate cluster.")
         self.lbl_bootstrap_status.setObjectName("subTitle")
-        copy_layout.addWidget(self.lbl_bootstrap_status)
+        self.lbl_bootstrap_status.setWordWrap(True)
+        self.lbl_bootstrap_status.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        copy_layout.addWidget(self.lbl_bootstrap_status, 1)
 
-        copy_layout.addStretch()
         control_layout.addLayout(copy_layout)
         main_layout.addWidget(control_card)
 
@@ -205,17 +230,20 @@ class DashboardView(QWidget):
         # Empty State
         empty_pending_widget = QFrame()
         empty_pending_widget.setObjectName("cardSurfaceMuted")
-        empty_pending_widget.setMinimumHeight(65)
+        empty_pending_widget.setMinimumHeight(84)
         empty_l = QVBoxLayout(empty_pending_widget)
-        empty_l.setContentsMargins(14, 10, 14, 10)
+        empty_l.setContentsMargins(16, 12, 16, 12)
+        empty_l.setSpacing(4)
         empty_l.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         empty_title = QLabel("Gateway Secured | No Pending Device Requests")
         empty_title.setStyleSheet("font-size: 13px; font-weight: 700; color: #FFFFFF;")
+        empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_l.addWidget(empty_title)
 
         empty_desc = QLabel("When remote devices execute your invitation command, their join request appears here in real-time.")
         empty_desc.setStyleSheet("font-size: 12px; color: #737373;")
+        empty_desc.setWordWrap(True)
         empty_desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_l.addWidget(empty_desc)
         self.pending_stack.addWidget(empty_pending_widget)
@@ -229,9 +257,12 @@ class DashboardView(QWidget):
         self.pending_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.pending_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self.pending_table.verticalHeader().setVisible(False)
-        self.pending_table.verticalHeader().setDefaultSectionSize(48)
+        self.pending_table.verticalHeader().setDefaultSectionSize(52)
+        self.pending_table.setMinimumHeight(140)
         self.pending_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.pending_stack.addWidget(self.pending_table)
+        self.pending_stack.setMinimumHeight(88)
+        self.pending_stack.setMaximumHeight(92)
 
         pending_layout.addWidget(self.pending_stack)
         main_layout.addWidget(pending_card)
@@ -266,17 +297,20 @@ class DashboardView(QWidget):
         # Empty State
         empty_fleet_widget = QFrame()
         empty_fleet_widget.setObjectName("cardSurfaceMuted")
-        empty_fleet_widget.setMinimumHeight(65)
+        empty_fleet_widget.setMinimumHeight(84)
         empty_fl = QVBoxLayout(empty_fleet_widget)
-        empty_fl.setContentsMargins(14, 10, 14, 10)
+        empty_fl.setContentsMargins(16, 12, 16, 12)
+        empty_fl.setSpacing(4)
         empty_fl.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         empty_fl_title = QLabel("Swarm Fleet Idle | No Connected Worker Nodes")
         empty_fl_title.setStyleSheet("font-size: 13px; font-weight: 700; color: #FFFFFF;")
+        empty_fl_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_fl.addWidget(empty_fl_title)
 
         empty_fl_desc = QLabel("Start the gateway above and run the invite command on remote PCs to join the compute swarm.")
         empty_fl_desc.setStyleSheet("font-size: 12px; color: #737373;")
+        empty_fl_desc.setWordWrap(True)
         empty_fl_desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_fl.addWidget(empty_fl_desc)
         self.fleet_stack.addWidget(empty_fleet_widget)
@@ -290,9 +324,12 @@ class DashboardView(QWidget):
         self.fleet_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.fleet_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self.fleet_table.verticalHeader().setVisible(False)
-        self.fleet_table.verticalHeader().setDefaultSectionSize(48)
+        self.fleet_table.verticalHeader().setDefaultSectionSize(52)
+        self.fleet_table.setMinimumHeight(140)
         self.fleet_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.fleet_stack.addWidget(self.fleet_table)
+        self.fleet_stack.setMinimumHeight(88)
+        self.fleet_stack.setMaximumHeight(92)
 
         fleet_layout.addWidget(self.fleet_stack)
         main_layout.addWidget(fleet_card)
@@ -401,8 +438,13 @@ class DashboardView(QWidget):
         # 1. Update Pending Table
         if not pending:
             self.pending_stack.setCurrentIndex(0)
+            self.pending_stack.setMinimumHeight(88)
+            self.pending_stack.setMaximumHeight(92)
         else:
             self.pending_stack.setCurrentIndex(1)
+            table_h = max(160, min(280, 44 + len(pending) * 54))
+            self.pending_stack.setMinimumHeight(table_h)
+            self.pending_stack.setMaximumHeight(table_h)
             self.pending_table.setRowCount(len(pending))
             for r, node in enumerate(pending):
                 nid = node.get("id", "N/A")
@@ -465,8 +507,13 @@ class DashboardView(QWidget):
         # 2. Update Active Fleet Table
         if not active:
             self.fleet_stack.setCurrentIndex(0)
+            self.fleet_stack.setMinimumHeight(88)
+            self.fleet_stack.setMaximumHeight(92)
         else:
             self.fleet_stack.setCurrentIndex(1)
+            table_h = max(160, min(320, 44 + len(active) * 54))
+            self.fleet_stack.setMinimumHeight(table_h)
+            self.fleet_stack.setMaximumHeight(table_h)
             self.fleet_table.setRowCount(len(active))
             for r, node in enumerate(active):
                 nid = node.get("id", "N/A")

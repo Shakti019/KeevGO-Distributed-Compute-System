@@ -11,7 +11,8 @@ class Sidebar(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("sidebarContainer")
-        self.setFixedWidth(240)
+        self.setMinimumWidth(210)
+        self.setMaximumWidth(245)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 18, 14, 16)
@@ -26,9 +27,9 @@ class Sidebar(QFrame):
         # Pure Enterprise Navigation Buttons (No emojis)
         self.buttons = []
         nav_items = [
-            ("Swarm Fleet & Gateway", 0),
+            ("Swarm Fleet && Gateway", 0),
             ("Distributed Compute Studio", 1),
-            ("Audit & Console Logs", 2),
+            ("Audit && Console Logs", 2),
         ]
 
         for text, index in nav_items:

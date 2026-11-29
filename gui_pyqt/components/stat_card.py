@@ -1,4 +1,4 @@
-from PyQt6.QtWidgets import QFrame, QVBoxLayout, QLabel
+from PyQt6.QtWidgets import QFrame, QVBoxLayout, QLabel, QSizePolicy
 
 
 class StatCard(QFrame):
@@ -8,7 +8,8 @@ class StatCard(QFrame):
     def __init__(self, title: str, initial_value: str = "0", parent=None):
         super().__init__(parent)
         self.setObjectName("cardSurface")
-        self.setMinimumHeight(86)
+        self.setMinimumHeight(88)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 12)
@@ -20,6 +21,7 @@ class StatCard(QFrame):
 
         self.value_label = QLabel(initial_value)
         self.value_label.setObjectName("statValue")
+        self.value_label.setWordWrap(False)
         layout.addWidget(self.value_label)
 
     def set_value(self, value: str):

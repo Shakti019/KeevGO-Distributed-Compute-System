@@ -49,6 +49,10 @@ except Exception:
         Qt.Orientation = Qt
     if not hasattr(Qt, "GlobalColor"):
         Qt.GlobalColor = Qt
+    if not hasattr(Qt, "Key"):
+        Qt.Key = Qt
+    if not hasattr(Qt, "KeyboardModifier"):
+        Qt.KeyboardModifier = Qt
     if not hasattr(QLineEdit, "EchoMode"):
         QLineEdit.EchoMode = QLineEdit
     if not hasattr(QHeaderView, "ResizeMode"):

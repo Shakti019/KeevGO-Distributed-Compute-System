@@ -1,0 +1,11 @@
+{
+  "channels": [
+    {
+      "channel_id": "SWARM-8815CF0C",
+      "credential": "qRD332O2pw8A6z7MlcZiwgSpAQ3R9KZMnP6e3HGTy3M",
+      "transport_type": "auto",
+      "endpoint": "10.133.123.81:8765"
+    }
+  ],
+  "approved_nodes": []
+}
