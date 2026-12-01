@@ -14,48 +14,52 @@ echo     Launching KeevGO Distributed Compute Studio
 echo ===================================================
 echo.
 
-set "PY_CMD=python"
+:: 1. Prefer isolated project .venv if already created
 if exist ".venv\Scripts\python.exe" (
     set "PY_CMD=.venv\Scripts\python.exe"
-) else if exist "%USERPROFILE%\anaconda3\python.exe" (
-    set "PY_CMD=%USERPROFILE%\anaconda3\python.exe"
-) else if exist "%USERPROFILE%\miniconda3\python.exe" (
-    set "PY_CMD=%USERPROFILE%\miniconda3\python.exe"
-) else if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" (
-    set "PY_CMD=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
-) else if exist "%LOCALAPPDATA%\Programs\Python\Python311\python.exe" (
-    set "PY_CMD=%LOCALAPPDATA%\Programs\Python\Python311\python.exe"
-) else if exist "%LOCALAPPDATA%\Programs\Python\Python310\python.exe" (
-    set "PY_CMD=%LOCALAPPDATA%\Programs\Python\Python310\python.exe"
-) else if exist "%LOCALAPPDATA%\Programs\Python\Python313\python.exe" (
-    set "PY_CMD=%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
-) else if exist "%LOCALAPPDATA%\Programs\Python\Python314\python.exe" (
-    set "PY_CMD=%LOCALAPPDATA%\Programs\Python\Python314\python.exe"
+    goto :check_deps
 )
 
-"!PY_CMD!" -c "import PyQt6.QtCore" >nul 2>&1
+:: 2. Otherwise locate Python 3.10+ on this machine to bootstrap .venv
+set "BASE_PY="
+for %%P in (
+    "%USERPROFILE%\anaconda3\python.exe"
+    "%USERPROFILE%\miniconda3\python.exe"
+    "%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
+    "%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+    "%LOCALAPPDATA%\Programs\Python\Python311\python.exe"
+    "%LOCALAPPDATA%\Programs\Python\Python310\python.exe"
+) do (
+    if not defined BASE_PY if exist %%P set "BASE_PY=%%~P"
+)
+
+if not defined BASE_PY (
+    where py >nul 2>&1
+    if not errorlevel 1 set "BASE_PY=py -3"
+)
+if not defined BASE_PY (
+    set "BASE_PY=python"
+)
+
+echo [SETUP] Creating isolated .venv using !BASE_PY!...
+!BASE_PY! -m venv .venv
 if errorlevel 1 (
-    "!PY_CMD!" -c "import PyQt5.QtCore" >nul 2>&1
+    echo [WARN] Could not create .venv; using !BASE_PY! directly.
+    set "PY_CMD=!BASE_PY!"
+) else (
+    set "PY_CMD=.venv\Scripts\python.exe"
+)
+
+:check_deps
+"!PY_CMD!" -c "import PyQt6.QtCore, PyQt6.QtWebEngineWidgets, psutil, PIL, requests, rich" >nul 2>&1
+if errorlevel 1 (
+    echo [SETUP] Installing KeevGO dependencies from requirements.txt...
+    "!PY_CMD!" -m pip install --upgrade pip
+    "!PY_CMD!" -m pip install -r requirements.txt
     if errorlevel 1 (
-        echo [SETUP] PyQt6/PyQt5 not found in !PY_CMD!.
-        if not exist ".venv\Scripts\python.exe" (
-            echo [SETUP] Creating local virtual environment .venv...
-            "!PY_CMD!" -m venv .venv
-            if errorlevel 1 (
-                echo [ERROR] Failed to create .venv. Make sure Python 3.10+ is installed.
-                pause
-                exit /b 1
-            )
-        )
-        set "PY_CMD=.venv\Scripts\python.exe"
-        echo [SETUP] Installing required GUI dependencies from requirements.txt...
-        "!PY_CMD!" -m pip install --upgrade pip
-        "!PY_CMD!" -m pip install -r requirements.txt
-        if errorlevel 1 (
-            echo [ERROR] Failed to install dependencies. Check your internet connection or Python setup.
-            pause
-            exit /b 1
-        )
+        echo [ERROR] Failed to install dependencies. Ensure Python 3.10+ and internet access are available.
+        pause
+        exit /b 1
     )
 )
 

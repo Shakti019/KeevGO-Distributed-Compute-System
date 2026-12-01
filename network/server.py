@@ -572,7 +572,7 @@ class SHACServer:
             if peer.accepted and peer.channel_id == payload.get("channel_id")
             and (not target or peer.node_id == target)
         ]
-        task_id = uuid.uuid4().hex
+        task_id = payload.get("task_id") or uuid.uuid4().hex
         task = make_message("task_request", {
             "task_id": task_id,
             "action": payload.get("action", "unknown"),
@@ -593,20 +593,22 @@ class SHACServer:
             "recipients": delivered,
         }))
 
-    async def send_task_from_master(self, channel_id, credential, target, action, arguments):
+    async def send_task_from_master(self, channel_id, credential, target, action, arguments, task_id=None):
         """Send a task from a trusted local GUI without opening a second network client."""
+        resolved_task_id = task_id or uuid.uuid4().hex
         request = make_message("task_request", {
             "channel_id": channel_id,
             "credential": credential,
             "target": target,
             "action": action,
             "arguments": arguments,
+            "task_id": resolved_task_id,
         })
         class MasterSession:
             async def send(self, _message):
                 return None
         await self.task_request(MasterSession(), request)
-        return request["request_id"]
+        return resolved_task_id
 
     async def task_response(self, session, message):
         if not session.accepted:

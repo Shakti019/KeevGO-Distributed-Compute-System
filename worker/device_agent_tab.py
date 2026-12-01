@@ -210,6 +210,15 @@ class DeviceAgentTabApp:
         )
         self.lbl_conn.pack(side="right")
 
+        self._is_dark = True
+        self.btn_theme = tk.Button(
+            hdr, text="White", command=self.toggle_theme,
+            bg="#18181B", fg="#E4E4E7", activebackground="#27272A", activeforeground="#FFFFFF",
+            relief="flat", bd=0, highlightthickness=0, font=("Segoe UI", 8, "bold"),
+            padx=8, pady=2, cursor="hand2",
+        )
+        self.btn_theme.pack(side="right", padx=(0, 6))
+
         # Animated Real-Time Heartbeat Wave (Merged directly into #000000)
         self.wave_canvas = tk.Canvas(
             outer, width=396, height=34, bg=BG_BLACK, bd=0, highlightthickness=0
@@ -369,6 +378,49 @@ class DeviceAgentTabApp:
         self.txt_logs.configure(state="normal")
         self.txt_logs.delete("1.0", "end")
         self.txt_logs.configure(state="disabled")
+
+    def toggle_theme(self):
+        self._is_dark = not getattr(self, "_is_dark", True)
+        bg = "#09090B" if self._is_dark else "#FFFFFF"
+        sub = "#111113" if self._is_dark else "#F4F4F5"
+        fg = "#F4F4F5" if self._is_dark else "#18181B"
+        muted = "#71717A" if self._is_dark else "#52525B"
+        if hasattr(self, "btn_theme"):
+            self.btn_theme.config(
+                text="White" if self._is_dark else "Black",
+                bg=sub, fg=fg,
+            )
+        style = ttk.Style(self.root)
+        style.configure("Keev.TNotebook", background=bg)
+        style.configure("Keev.TNotebook.Tab", background=bg, foreground=muted)
+        style.map("Keev.TNotebook.Tab", background=[("selected", sub)], foreground=[("selected", fg)])
+
+        def _recolor(widget):
+            cls = widget.winfo_class()
+            try:
+                if cls in ("Tk", "Frame", "Labelframe", "Canvas"):
+                    widget.config(bg=bg)
+                elif cls == "Label":
+                    cur_fg = str(widget.cget("fg"))
+                    new_fg = fg if cur_fg in ("#FFFFFF", "#F4F4F5", "#18181B", "#A3A3A3") else cur_fg
+                    widget.config(bg=bg, fg=new_fg)
+                elif cls == "Text":
+                    widget.config(bg=sub, fg=fg, insertbackground=fg)
+            except Exception:
+                pass
+            for child in widget.winfo_children():
+                _recolor(child)
+
+        _recolor(self.root)
+        if os.name == "nt":
+            try:
+                import ctypes
+                hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, 20, ctypes.byref(ctypes.c_int(1 if self._is_dark else 0)), 4
+                )
+            except Exception:
+                pass
 
     def minimize(self):
         self.root.iconify()

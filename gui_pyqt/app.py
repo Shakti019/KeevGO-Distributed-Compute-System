@@ -82,6 +82,11 @@ class SHACMainWindow(QMainWindow):
         if not self._authenticate_master():
             sys.exit(1)
 
+        # Load compiled React + QWebEngineView Desktop UI when available
+        web_index = os.path.join(os.path.dirname(__file__), "web_dist", "index.html")
+        if self._try_init_web_shell(web_index):
+            return
+
         # Build Main Frame & Layout
         central_widget = QWidget()
         central_widget.setObjectName("mainCanvas")
@@ -200,25 +205,73 @@ class SHACMainWindow(QMainWindow):
             with open(style_path, "r", encoding="utf-8") as f:
                 self.setStyleSheet(f.read())
 
-    def _apply_dark_titlebar(self):
+    def _try_init_web_shell(self, web_index: str) -> bool:
+        if not os.path.isfile(web_index):
+            return False
+        try:
+            from PyQt6.QtCore import QUrl
+            from PyQt6.QtWebChannel import QWebChannel
+            from PyQt6.QtWebEngineWidgets import QWebEngineView
+            from gui_pyqt.web_bridge import WebBridgeAdapter
+            from gui_pyqt.views.node_terminal_dialog import NodeTerminalWindow
+            from gui_pyqt.views.screen_mirror_dialog import ScreenMirrorWindow
+        except Exception as exc:
+            print(f"[KeevGO] QWebEngineView unavailable, using classic PyQt6 UI: {exc}", flush=True)
+            self.bridge.log_emitted.emit("WARNING", f"QWebEngineView unavailable ({exc}); using classic UI.")
+            return False
+
+        self._web_dialogs = []
+
+        def _open_terminal(node_id: str, addr: str):
+            dlg = NodeTerminalWindow(self.bridge, node_id, addr, self)
+            self._web_dialogs.append(dlg)
+            dlg.show()
+
+        def _open_screen(node_id: str, addr: str):
+            dlg = ScreenMirrorWindow(self.bridge, node_id, addr, self)
+            self._web_dialogs.append(dlg)
+            dlg.show()
+
+        def _on_theme(theme: str):
+            self._apply_titlebar_theme(is_dark=(theme == "dark"))
+
+        self.web_view = QWebEngineView(self)
+        self.web_channel = QWebChannel(self.web_view.page())
+        self.web_adapter = WebBridgeAdapter(
+            self.bridge,
+            on_open_terminal=_open_terminal,
+            on_open_screen=_open_screen,
+            on_theme_changed=_on_theme,
+            parent=self,
+        )
+        self.web_channel.registerObject("keevgoBridge", self.web_adapter)
+        self.web_view.page().setWebChannel(self.web_channel)
+        self.web_view.setUrl(QUrl.fromLocalFile(os.path.abspath(web_index)))
+        self.setCentralWidget(self.web_view)
+        self._apply_titlebar_theme(is_dark=False)
+        self.bridge.log_emitted.emit("SUCCESS", "KeevGO Desktop UI (QWebEngineView) initialized.")
+        return True
+
+    def _apply_titlebar_theme(self, is_dark: bool = True):
         if sys.platform == "win32":
             try:
                 import ctypes
                 hwnd = int(self.winId())
-                # DWMWA_USE_IMMERSIVE_DARK_MODE = 20 (Windows 10 20H1+ and Windows 11)
                 ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                    hwnd, 20, ctypes.byref(ctypes.c_int(1)), 4
+                    hwnd, 20, ctypes.byref(ctypes.c_int(1 if is_dark else 0)), 4
                 )
-                # DWMWA_BORDER_COLOR = 34 (True Black border)
+                color = 0x09090B if is_dark else 0xFFFFFF
                 ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                    hwnd, 34, ctypes.byref(ctypes.c_int(0x000000)), 4
+                    hwnd, 34, ctypes.byref(ctypes.c_int(color)), 4
                 )
-                # DWMWA_CAPTION_COLOR = 35 (True Black titlebar background)
                 ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                    hwnd, 35, ctypes.byref(ctypes.c_int(0x000000)), 4
+                    hwnd, 35, ctypes.byref(ctypes.c_int(color)), 4
                 )
             except Exception:
                 pass
+
+    def _apply_dark_titlebar(self):
+        self._apply_titlebar_theme(is_dark=True)
 
     def _center_on_screen(self):
         screen = QApplication.primaryScreen()
@@ -315,8 +368,14 @@ class SHACMainWindow(QMainWindow):
 
 
 def main():
-    # 3. Configure Qt High-DPI attributes before creating QApplication
+    # 3. Configure Qt High-DPI & WebEngine OpenGL sharing before creating QApplication
     from PyQt6 import QtCore
+    try:
+        import PyQt6.QtWebEngineWidgets  # noqa: F401
+    except Exception:
+        pass
+    if hasattr(QtCore.Qt, "ApplicationAttribute") and hasattr(QtCore.Qt.ApplicationAttribute, "AA_ShareOpenGLContexts"):
+        QApplication.setAttribute(QtCore.Qt.ApplicationAttribute.AA_ShareOpenGLContexts, True)
     if hasattr(QtCore.Qt, "AA_EnableHighDpiScaling"):
         QApplication.setAttribute(QtCore.Qt.AA_EnableHighDpiScaling, True)
     if hasattr(QtCore.Qt, "AA_UseHighDpiPixmaps"):

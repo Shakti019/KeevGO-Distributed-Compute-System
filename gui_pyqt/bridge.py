@@ -152,11 +152,13 @@ class SwarmBridge(QObject):
             asyncio.run_coroutine_threadsafe(self.server.reject_pending(request_id), self.loop)
             self.log_emitted.emit("WARNING", f"Rejected join request {request_id}")
 
-    def send_task(self, target_node: str, action: str, params: dict):
+    def send_task(self, target_node: str, action: str, params: dict, task_id: str | None = None):
         if not self.server or not self.loop or not self.channel:
             self.log_emitted.emit("ERROR", "Cannot dispatch task: Server or active channel is offline.")
-            return
+            return None
 
+        import uuid
+        resolved_task_id = task_id or uuid.uuid4().hex
         target = None if target_node.lower() in ("all", "all nodes", "") else target_node
         asyncio.run_coroutine_threadsafe(
             self.server.send_task_from_master(
@@ -164,11 +166,13 @@ class SwarmBridge(QObject):
                 self.channel.credential,
                 target,
                 action,
-                params
+                params,
+                task_id=resolved_task_id,
             ),
             self.loop
         )
         self.log_emitted.emit("INFO", f"Dispatched task '{action}' ({params}) to target '{target_node}'")
+        return resolved_task_id
 
     def deploy_device_tab(self, target_node: str):
         """Transfer worker/device_agent_tab.py, os_controller.py, and KeevGO logo assets to a connected device."""

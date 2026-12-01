@@ -3,6 +3,14 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.pyc
+*.egg-info/
+shac.egg-info/
+build/
+dist/
+
+# Node.js dependencies (built gui_pyqt/web_dist/ IS kept tracked for zero-Node runtime)
+gui_pyqt/web_ui/node_modules/
+gui_pyqt/web_ui/.vite/
 
 # Heavy model weights & checkpoints (exceeds GitHub 100MB limit)
 models/weights/
@@ -20,7 +28,9 @@ token.txt
 .shac-master-token
 .shac-channels.json
 
-# Logs & temp files
+# Runtime workspaces, deployed worker apps, logs & temp files
+.shac_workspaces/
+.shac_apps/
 *.log
 shac.log
 scratch/

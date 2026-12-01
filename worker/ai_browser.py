@@ -210,6 +210,26 @@ class HybridBrowserApp:
         mode_btn.pack(side="right", padx=8)
         self._widgets["mode_btn"] = mode_btn
 
+        self._is_dark = True
+        theme_btn = tk.Button(
+            header,
+            text="White Mode",
+            command=self.toggle_theme,
+            bg="#18181B",
+            fg="#E4E4E7",
+            activebackground="#27272A",
+            activeforeground="#FFFFFF",
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            font=("Segoe UI", 9, "bold"),
+            padx=10,
+            pady=4,
+            cursor="hand2",
+        )
+        theme_btn.pack(side="right", padx=4)
+        self._widgets["theme_btn"] = theme_btn
+
         # Omnibar (URL / Search / AI Goal)
         omni = tk.Frame(root, bg=BG_PITCH, highlightthickness=0, bd=0)
         omni.pack(fill="x", padx=16, pady=6)
@@ -368,6 +388,35 @@ class HybridBrowserApp:
             f"[KeevGO] Hybrid Browser & OS Executor ready on {self.endpoint} "
             f"(Browser tier: {self.executor.browser.active_tier}).\n"
         )
+
+    def toggle_theme(self) -> None:
+        self._is_dark = not getattr(self, "_is_dark", True)
+        if not self._root:
+            return
+        bg = "#09090B" if self._is_dark else "#FFFFFF"
+        sub = "#111113" if self._is_dark else "#F4F4F5"
+        fg = "#F4F4F5" if self._is_dark else "#18181B"
+        btn = self._widgets.get("theme_btn")
+        if btn is not None:
+            btn.config(text="White Mode" if self._is_dark else "Black Mode", bg=sub, fg=fg)
+
+        def _recolor(widget):
+            cls = widget.winfo_class()
+            try:
+                if cls in ("Tk", "Frame"):
+                    widget.config(bg=bg)
+                elif cls == "Label":
+                    cur_fg = str(widget.cget("fg"))
+                    new_fg = fg if cur_fg in ("#F3F4F6", "#F4F4F5", "#18181B", "#FFFFFF") else cur_fg
+                    widget.config(bg=bg, fg=new_fg)
+                elif cls in ("Entry", "Text"):
+                    widget.config(bg=sub, fg=fg, insertbackground=fg)
+            except Exception:
+                pass
+            for child in widget.winfo_children():
+                _recolor(child)
+
+        _recolor(self._root)
 
     def minimize(self) -> None:
         if self.root is not None:
