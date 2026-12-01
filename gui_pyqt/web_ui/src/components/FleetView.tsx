@@ -9,12 +9,12 @@ import {
   Monitor,
   MoreVertical,
   Plus,
-  Radio,
   ShieldCheck,
   Terminal,
   X,
 } from "lucide-react";
 import type { ActiveNode, PendingNode, ThemeMode } from "../types";
+import { keevgoBridge } from "../bridge";
 
 interface FleetViewProps {
   theme: ThemeMode;
@@ -81,11 +81,11 @@ export function FleetView({
 
   const handleCopyInvite = async () => {
     if (!inviteCmd) return;
-    try {
-      await navigator.clipboard.writeText(inviteCmd);
+    const ok = await keevgoBridge.copyToClipboard(inviteCmd);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {
+    } else {
       setCopied(false);
     }
   };
@@ -162,9 +162,11 @@ export function FleetView({
           transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
           className="mb-8 text-center"
         >
-          <div className="mx-auto mb-3.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-emerald-500 text-white shadow-lg shadow-blue-500/20">
-            <Radio className="h-6 w-6" />
-          </div>
+          <img
+            src="./keevgo-logo.png"
+            alt="KeevGO"
+            className="mx-auto mb-3.5 h-12 w-12 rounded-2xl object-contain shadow-md"
+          />
           <h1
             className={`text-2xl font-semibold tracking-tight ${
               isDark ? "text-zinc-50" : "text-zinc-900"
@@ -463,7 +465,7 @@ export function FleetView({
               </div>
 
               <pre
-                className={`max-h-40 overflow-auto rounded-xl border p-3 font-mono text-[11px] leading-relaxed ${
+                className={`max-h-40 select-all overflow-auto rounded-xl border p-3 font-mono text-[11px] leading-relaxed ${
                   isDark
                     ? "border-zinc-800 bg-zinc-900 text-zinc-300"
                     : "border-zinc-200 bg-zinc-50 text-zinc-700"

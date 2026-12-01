@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/bridge.ts","./src/main.tsx","./src/types.ts","./src/components/agentstudioview.tsx","./src/components/fleetview.tsx","./src/components/modelslogsview.tsx","./src/components/screenwallview.tsx"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/bridge.ts","./src/main.tsx","./src/types.ts","./src/components/agentstudioview.tsx","./src/components/desktopshellchrome.tsx","./src/components/fleetview.tsx","./src/components/modelslogsview.tsx","./src/components/screenwallview.tsx"],"version":"5.9.3"}

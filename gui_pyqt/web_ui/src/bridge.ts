@@ -43,6 +43,7 @@ interface QtWebChannelObject {
   start_server?: (host: string, port: number, mode: string) => void;
   stop_server?: () => void;
   create_channel?: (endpoint: string, cb: (cmd: string) => void) => void;
+  copy_to_clipboard?: (text: string, cb: (ok: boolean) => void) => void;
   approve_node?: (requestId: string) => void;
   reject_node?: (requestId: string) => void;
   send_task?: (target: string, action: string, argsJson: string, cb: (taskId: string) => void) => void;
@@ -210,6 +211,36 @@ class KeevGOClientBridge {
         return;
       }
       resolve("");
+    });
+  }
+
+  copyToClipboard(text: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      if (this.qtObj?.copy_to_clipboard) {
+        this.qtObj.copy_to_clipboard(text, (ok) => resolve(Boolean(ok)));
+        return;
+      }
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (ok) {
+          resolve(true);
+          return;
+        }
+      } catch {
+        // fallback below
+      }
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text).then(() => resolve(true)).catch(() => resolve(false));
+        return;
+      }
+      resolve(false);
     });
   }
 

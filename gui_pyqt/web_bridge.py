@@ -89,6 +89,18 @@ class WebBridgeAdapter(QObject):
     def create_channel(self, endpoint: str) -> str:
         return self.bridge.create_channel(endpoint) or ""
 
+    @pyqtSlot(str, result=bool)
+    def copy_to_clipboard(self, text: str) -> bool:
+        try:
+            from PyQt6.QtWidgets import QApplication
+            cb = QApplication.clipboard()
+            if cb is not None:
+                cb.setText(str(text or ""))
+                return True
+        except Exception:
+            pass
+        return False
+
     @pyqtSlot(str)
     def approve_node(self, request_id: str):
         self.bridge.approve_node(request_id)
@@ -107,21 +119,33 @@ class WebBridgeAdapter(QObject):
 
     @pyqtSlot(str)
     def deploy_device_tab(self, target: str):
-        self.bridge.deploy_device_tab(target)
+        try:
+            self.bridge.deploy_device_tab(target)
+        except Exception as exc:
+            self._handle_log_emitted("ERROR", f"deploy_device_tab failed: {exc}")
 
     @pyqtSlot(str)
     def deploy_ai_browser(self, target: str):
-        self.bridge.deploy_ai_browser(target)
+        try:
+            self.bridge.deploy_ai_browser(target)
+        except Exception as exc:
+            self._handle_log_emitted("ERROR", f"deploy_ai_browser failed: {exc}")
 
     @pyqtSlot(str, str)
     def open_terminal(self, node_id: str, addr: str):
-        if callable(self._on_open_terminal):
-            self._on_open_terminal(node_id, addr)
+        try:
+            if callable(self._on_open_terminal):
+                self._on_open_terminal(node_id, addr)
+        except Exception as exc:
+            self._handle_log_emitted("ERROR", f"open_terminal failed: {exc}")
 
     @pyqtSlot(str, str)
     def open_screen_mirror(self, node_id: str, addr: str):
-        if callable(self._on_open_screen):
-            self._on_open_screen(node_id, addr)
+        try:
+            if callable(self._on_open_screen):
+                self._on_open_screen(node_id, addr)
+        except Exception as exc:
+            self._handle_log_emitted("ERROR", f"open_screen_mirror failed: {exc}")
 
     @pyqtSlot(str)
     def set_theme(self, theme: str):

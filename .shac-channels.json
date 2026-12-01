@@ -131,104 +131,100 @@
       "credential": "7fZV7MkmPF765_XkZCAW46dHqf-MV9Oz6kLSS1e4c-8",
       "transport_type": "auto",
       "endpoint": "192.168.1.57:8765"
+    },
+    {
+      "channel_id": "SWARM-6B430CE9",
+      "credential": "SXzkyMkpRX5toAVBH_vRMbPfYzWVUPOy5YgmdNWNB8Q",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.103:8765"
+    },
+    {
+      "channel_id": "SWARM-35D07EA0",
+      "credential": "UQwrIQ20ILgUa9kRs1ihf5SsQUYotAIXweD0z6veYRI",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.103:8765"
+    },
+    {
+      "channel_id": "SWARM-E039FA95",
+      "credential": "maWgKAJmQWzXgLjg0TcKLTEPxZGixNmcWe9WiIP-O3g",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.103:8765"
+    },
+    {
+      "channel_id": "SWARM-FE6477FE",
+      "credential": "sOs7WBlSSL9kpCtnfQ6s3LapyEpcRpa72Q2DxYDF82U",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.103:8765"
+    },
+    {
+      "channel_id": "SWARM-26D18680",
+      "credential": "t889aQ71H-av-NYd_oquwUiYPcLNdNbJukT6WUaOyPw",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.103:8765"
+    },
+    {
+      "channel_id": "SWARM-51DB3A72",
+      "credential": "z5jLcYdQjNuA7j65Hyxnw7wUhLQBwPKVd0v3qs6sav0",
+      "transport_type": "auto",
+      "endpoint": "192.168.0.103:8765"
     }
   ],
   "approved_nodes": [
     [
-      "SWARM-3BBA0065",
-      "shiva"
+      "SWARM-340B9D43",
+      "dk"
     ],
     [
-      "SWARM-3462A3C3",
-      "Shivanand"
+      "SWARM-8F34D667",
+      "dev-B"
+    ],
+    [
+      "SWARM-84B77866",
+      "Dhananjay"
+    ],
+    [
+      "SWARM-81F78929",
+      "dev-A"
+    ],
+    [
+      "SWARM-50A57405",
+      "Dhananjay"
+    ],
+    [
+      "SWARM-35D07EA0",
+      "Dhananjay"
     ],
     [
       "SWARM-C9F41160",
       "dev-A"
     ],
     [
-      "SWARM-84B77866",
-      "Dhananjay"
+      "SWARM-8E4B666B",
+      "dev-A"
     ],
     [
       "SWARM-48E74BC3",
       "shiva01"
     ],
     [
-      "SWARM-81F78929",
-      "dev-B"
-    ],
-    [
-      "SWARM-8F34D667",
-      "dev-B"
-    ],
-    [
-      "SWARM-32ACB049",
-      "Shivanand"
-    ],
-    [
-      "SWARM-50A57405",
-      "Shivanand"
-    ],
-    [
       "SWARM-340B9D43",
-      "sh"
-    ],
-    [
-      "SWARM-3462A3C3",
-      "shivaphone"
-    ],
-    [
-      "SWARM-84B77866",
       "shiva"
-    ],
-    [
-      "SWARM-4679573F",
-      "hk"
-    ],
-    [
-      "SWARM-930F121C",
-      "dev-A"
-    ],
-    [
-      "SWARM-C9F41160",
-      "dev-B"
-    ],
-    [
-      "SWARM-49019389",
-      "hhh"
     ],
     [
       "SWARM-3462A3C3",
       "dhananjay"
     ],
     [
-      "SWARM-8E4B666B",
-      "dev-A"
+      "SWARM-32ACB049",
+      "Shivanand"
+    ],
+    [
+      "SWARM-340B9D43",
+      "shiv"
     ],
     [
       "SWARM-4679573F",
       "hkjkjk"
-    ],
-    [
-      "SWARM-340B9D43",
-      "shiva"
-    ],
-    [
-      "SWARM-4679573F",
-      "shiv"
-    ],
-    [
-      "SWARM-C3DA098D",
-      "shiva09"
-    ],
-    [
-      "SWARM-50A57405",
-      "Dhananjay"
-    ],
-    [
-      "SWARM-81F78929",
-      "dev-A"
     ],
     [
       "SWARM-8F34D667",
@@ -236,19 +232,67 @@
     ],
     [
       "SWARM-340B9D43",
+      "sh"
+    ],
+    [
+      "SWARM-51DB3A72",
       "dk"
     ],
     [
-      "SWARM-340B9D43",
-      "shiv"
+      "SWARM-84B77866",
+      "shiva"
+    ],
+    [
+      "SWARM-C3DA098D",
+      "shiva09"
+    ],
+    [
+      "SWARM-3462A3C3",
+      "shivaphone"
     ],
     [
       "SWARM-930F121C",
       "dev-B"
     ],
     [
+      "SWARM-3462A3C3",
+      "Shivanand"
+    ],
+    [
+      "SWARM-81F78929",
+      "dev-B"
+    ],
+    [
+      "SWARM-3BBA0065",
+      "shiva"
+    ],
+    [
+      "SWARM-C9F41160",
+      "dev-B"
+    ],
+    [
       "SWARM-8E4B666B",
       "dev-B"
+    ],
+    [
+      "SWARM-50A57405",
+      "Shivanand"
+    ],
+    [
+      "SWARM-4679573F",
+      "shiv"
+    ],
+    [
+      "SWARM-49019389",
+      "hhh"
+    ],
+    [
+      "SWARM-930F121C",
+      "dev-A"
+    ],
+    [
+      "SWARM-4679573F",
+      "hk"
     ]
   ]
 }

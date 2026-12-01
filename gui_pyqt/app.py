@@ -24,6 +24,7 @@ if sys.platform == "win32":
 os.environ["QT_AUTO_SCREEN_SCALE_FACTOR"] = "1"
 os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "1"
 os.environ["QT_SCALE_FACTOR_ROUNDING_POLICY"] = "PassThrough"
+os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--high-dpi-support=1 --disable-gpu-vsync")
 
 # Ensure project root is in sys.path when running file directly
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -223,14 +224,20 @@ class SHACMainWindow(QMainWindow):
         self._web_dialogs = []
 
         def _open_terminal(node_id: str, addr: str):
-            dlg = NodeTerminalWindow(self.bridge, node_id, addr, self)
-            self._web_dialogs.append(dlg)
-            dlg.show()
+            try:
+                dlg = NodeTerminalWindow(node_id, addr, self.bridge, self)
+                self._web_dialogs.append(dlg)
+                dlg.show()
+            except Exception as exc:
+                self.bridge.log_emitted.emit("ERROR", f"Failed to open Terminal for {node_id}: {exc}")
 
         def _open_screen(node_id: str, addr: str):
-            dlg = ScreenMirrorWindow(self.bridge, node_id, addr, self)
-            self._web_dialogs.append(dlg)
-            dlg.show()
+            try:
+                dlg = ScreenMirrorWindow(node_id, addr, self.bridge, self)
+                self._web_dialogs.append(dlg)
+                dlg.show()
+            except Exception as exc:
+                self.bridge.log_emitted.emit("ERROR", f"Failed to open Screen Mirror for {node_id}: {exc}")
 
         def _on_theme(theme: str):
             self._apply_titlebar_theme(is_dark=(theme == "dark"))
@@ -380,6 +387,18 @@ def main():
         QApplication.setAttribute(QtCore.Qt.AA_EnableHighDpiScaling, True)
     if hasattr(QtCore.Qt, "AA_UseHighDpiPixmaps"):
         QApplication.setAttribute(QtCore.Qt.AA_UseHighDpiPixmaps, True)
+    if hasattr(QtCore.Qt, "HighDpiScaleFactorRoundingPolicy"):
+        QApplication.setHighDpiScaleFactorRoundingPolicy(
+            QtCore.Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+        )
+
+    # Prevent unhandled exceptions in Qt slots from abruptly terminating the entire app
+    def _safe_excepthook(exc_type, exc_value, exc_tb):
+        import traceback
+        msg = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))
+        print(f"[KeevGO Unhandled Exception]\n{msg}", file=sys.stderr, flush=True)
+
+    sys.excepthook = _safe_excepthook
     app = QApplication(sys.argv)
     icon_path = os.path.join(project_root, "assets", "icon.ico")
     if os.path.exists(icon_path):

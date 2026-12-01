@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Cpu, LayoutGrid, Monitor, Moon, Radio, Sparkles, Sun } from "lucide-react";
+import { Cpu, LayoutGrid, Monitor, Moon, Sparkles, Sun } from "lucide-react";
 import { keevgoBridge } from "./bridge";
 import { AgentStudioView } from "./components/AgentStudioView";
+import { DesktopStatusFooter, ToastStack, type ToastItem } from "./components/DesktopShellChrome";
 import { FleetView } from "./components/FleetView";
 import { ModelsLogsView } from "./components/ModelsLogsView";
 import { ScreenWallView } from "./components/ScreenWallView";
@@ -19,6 +20,7 @@ export function App() {
   const [theme, setTheme] = useState<ThemeMode>("light");
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("fleet");
   const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [state, setState] = useState<SwarmState>({
     server_running: false,
     host: "0.0.0.0",
@@ -34,6 +36,14 @@ export function App() {
     keevgoBridge.setTheme(theme);
   }, [theme]);
 
+  const pushToast = (level: ToastItem["level"], message: string) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, level, message }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3400);
+  };
+
   useEffect(() => {
     const offState = keevgoBridge.onState((next) => {
       setState(next);
@@ -43,6 +53,9 @@ export function App() {
     });
     const offLog = keevgoBridge.onLog((entry) => {
       setLogs((prev) => [entry, ...prev].slice(0, 200));
+      if (entry.level === "ERROR" || entry.level === "SUCCESS") {
+        pushToast(entry.level === "ERROR" ? "error" : "success", entry.message);
+      }
     });
     return () => {
       offState();
@@ -69,9 +82,11 @@ export function App() {
         }`}
       >
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-emerald-500 text-white shadow-sm">
-            <Radio className="h-4 w-4" />
-          </div>
+          <img
+            src="./keevgo-logo.png"
+            alt="KeevGO"
+            className="h-8 w-8 rounded-lg object-contain"
+          />
           <span className="text-sm font-bold tracking-tight">KeevGO</span>
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
@@ -172,10 +187,22 @@ export function App() {
                 onGenerateInvite={() => keevgoBridge.createChannel(endpoint)}
                 onApproveNode={(id) => keevgoBridge.approveNode(id)}
                 onRejectNode={(id) => keevgoBridge.rejectNode(id)}
-                onOpenTerminal={(id, addr) => keevgoBridge.openTerminal(id, addr)}
-                onOpenScreen={(id, addr) => keevgoBridge.openScreenMirror(id, addr)}
-                onDeployTab={(id) => keevgoBridge.deployDeviceTab(id)}
-                onDeployBrowser={(id) => keevgoBridge.deployAiBrowser(id)}
+                onOpenTerminal={(id, addr) => {
+                  pushToast("info", `Opening Terminal for ${id}...`);
+                  keevgoBridge.openTerminal(id, addr);
+                }}
+                onOpenScreen={(id, addr) => {
+                  pushToast("info", `Opening Screen Mirror for ${id}...`);
+                  keevgoBridge.openScreenMirror(id, addr);
+                }}
+                onDeployTab={(id) => {
+                  pushToast("info", `Deploying Device Agent Tab to ${id}...`);
+                  keevgoBridge.deployDeviceTab(id);
+                }}
+                onDeployBrowser={(id) => {
+                  pushToast("info", `Deploying AI Browser to ${id}...`);
+                  keevgoBridge.deployAiBrowser(id);
+                }}
                 onEnterLocalMaster={() => setActiveTab("studio")}
               />
             )}
@@ -205,6 +232,21 @@ export function App() {
           </motion.div>
         </AnimatePresence>
       </main>
+
+      <DesktopStatusFooter
+        theme={theme}
+        serverRunning={state.server_running}
+        endpoint={endpoint}
+        channelId={state.channel_id}
+        activeCount={state.active_nodes.length}
+        pendingCount={state.pending_nodes.length}
+      />
+
+      <ToastStack
+        theme={theme}
+        toasts={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
     </div>
   );
 }
