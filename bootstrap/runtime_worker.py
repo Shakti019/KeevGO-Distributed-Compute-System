@@ -25,7 +25,15 @@ from bootstrap.pipeline_base import (
 from bootstrap.remote_control import RemoteInputController
 from bootstrap.screen_mirror import ScreenMirrorManager
 from worker.app_deployer import AppBundleReceiver
-from worker.device_agent_tab import read_control_state
+try:
+    from worker.device_agent_tab import read_control_state
+except Exception:
+    def read_control_state(path: str) -> dict:  # type: ignore
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                return json.load(fh)
+        except Exception:
+            return {"full_control": True}
 from worker.os_controller import OSController
 
 

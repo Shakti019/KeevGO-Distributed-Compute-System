@@ -39,6 +39,11 @@ def _ensure_installed_in_path() -> None:
             if str(install_dir).lower() not in [p.lower() for p in parts]:
                 new_path = ";".join(parts + [str(install_dir)])
                 winreg.SetValueEx(k, "Path", 0, winreg.REG_EXPAND_SZ, new_path)
+                try:
+                    import ctypes
+                    ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "Environment", 0x0002, 2000, None)
+                except Exception:
+                    pass
     except Exception:
         pass
 
