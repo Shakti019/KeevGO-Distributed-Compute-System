@@ -8,7 +8,7 @@ import secrets
 import time
 from typing import Any, Dict, Optional
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
@@ -131,21 +131,23 @@ def resolve_join_code(code: str) -> Dict[str, Any]:
 
 
 @app.post("/api/devices/register")
-def register_device(req: DeviceRegisterRequest) -> Dict[str, Any]:
+def register_device(req: DeviceRegisterRequest, background_tasks: BackgroundTasks) -> Dict[str, Any]:
     if _gw.config.has_db_url:
-        try:
-            _gw.register_global_device(
-                device_id=req.device_id,
-                owner_user_id=req.owner_user_id,
-                hostname=req.hostname,
-                os_name=req.os,
-                arch=req.arch,
-                gpu_summary=req.gpu_summary,
-                device_token_hash=req.device_token_hash,
-                permanent_access=req.permanent_access,
-            )
-        except Exception as exc:
-            return {"ok": False, "error": str(exc)}
+        def _bg():
+            try:
+                _gw.register_global_device(
+                    device_id=req.device_id,
+                    owner_user_id=req.owner_user_id,
+                    hostname=req.hostname,
+                    os_name=req.os,
+                    arch=req.arch,
+                    gpu_summary=req.gpu_summary,
+                    device_token_hash=req.device_token_hash,
+                    permanent_access=req.permanent_access,
+                )
+            except Exception:
+                pass
+        background_tasks.add_task(_bg)
     return {"ok": True, "device_id": req.device_id}
 
 
