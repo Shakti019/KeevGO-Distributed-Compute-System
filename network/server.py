@@ -54,8 +54,8 @@ class SHACServer:
         self.active_channel_id = None
         self.log_path = Path(log_path)
         self.audit_log = []
-        self.heartbeat_interval = 10
-        self.heartbeat_timeout = 35
+        self.heartbeat_interval = 6
+        self.heartbeat_timeout = 20
         self._heartbeat_task = None
         self.on_state_change = None
         self.on_log_emitted = None
@@ -105,7 +105,11 @@ class SHACServer:
 
     def get_state_snapshot(self):
         with self._state_lock:
-            return list(self.sessions), dict(self.pending)
+            live_sessions = [
+                s for s in self.sessions
+                if getattr(s, "writer", None) is None or not s.writer.is_closing()
+            ]
+            return live_sessions, dict(self.pending)
 
     def _notify_state_change(self):
         if callable(self.on_state_change):
@@ -235,12 +239,18 @@ class SHACServer:
                 )
 
     async def _evict_duplicate_sessions(self, channel_id, node_name, keep_session):
-        stale = [
-            s for s in list(self.sessions)
-            if s is not keep_session and s.accepted and s.channel_id == channel_id and s.node_name == node_name
-        ]
+        norm_name = (node_name or "").strip().lower()
+        with self._state_lock:
+            stale = [
+                s for s in list(self.sessions)
+                if s is not keep_session
+                and s.accepted
+                and s.channel_id == channel_id
+                and (s.node_name or "").strip().lower() == norm_name
+            ]
+            for old in stale:
+                self.sessions.discard(old)
         for old in stale:
-            self.sessions.discard(old)
             try:
                 await old.close()
             except Exception:
@@ -309,6 +319,7 @@ class SHACServer:
             except Exception:
                 pass
         self.sessions.clear()
+        self.pending.clear()
         if self.server is not None:
             self.server.close()
             try:
@@ -580,12 +591,19 @@ class SHACServer:
             "from": "master",
         })
         delivered = 0
+        dead_peers = []
         for peer in recipients:
             try:
                 await peer.send(task)
                 delivered += 1
             except (ConnectionResetError, BrokenPipeError, OSError):
+                dead_peers.append(peer)
+        for dead in dead_peers:
+            try:
+                await dead.close()
+            except Exception:
                 pass
+            await self.remove_session(dead)
         self._record("task_requested", task_id=task_id, channel_id=payload.get("channel_id"),
                      target=target, action=payload.get("action"), recipients=delivered)
         await session.send(reply(message, "task_sent", {
@@ -633,11 +651,14 @@ class SHACServer:
         self._record("task_response", task_id=payload.get("task_id"), node_id=session.node_id,
                      node_name=session.node_name, status=payload.get("status"),
                      result=payload.get("result"), action=payload.get("action"))
-        self._log(
-            f"[TASK] {session.node_id} -> {payload.get('task_id')} "
-            f"{payload.get('status')}",
-            "92" if payload.get("status") == "accepted" else "91",
-        )
+        act_name = str(payload.get("action") or "")
+        is_stream_noise = act_name.startswith(("screen.", "input.", "app.deploy_chunk")) or act_name in ("os.telemetry", "hardware.snapshot")
+        if not (is_stream_noise and payload.get("status") == "accepted"):
+            self._log(
+                f"[TASK] {session.node_id} -> {payload.get('task_id')} "
+                f"{payload.get('status')}",
+                "92" if payload.get("status") == "accepted" else "91",
+            )
         if callable(self.on_task_response):
             try:
                 self.on_task_response({
@@ -682,6 +703,7 @@ class SHACServer:
                         await session.close()
                     except Exception:
                         pass
+                    await self.remove_session(session)
                     continue
                 try:
                     await session.send(make_message("ping"))
@@ -690,6 +712,7 @@ class SHACServer:
                         await session.close()
                     except Exception:
                         pass
+                    await self.remove_session(session)
 
     async def remove_session(self, session):
         self.sessions.discard(session)

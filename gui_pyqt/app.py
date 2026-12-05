@@ -24,7 +24,7 @@ if sys.platform == "win32":
 os.environ["QT_AUTO_SCREEN_SCALE_FACTOR"] = "1"
 os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "1"
 os.environ["QT_SCALE_FACTOR_ROUNDING_POLICY"] = "PassThrough"
-os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--high-dpi-support=1 --disable-gpu-vsync")
+os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--high-dpi-support=1")
 
 # Ensure project root is in sys.path when running file directly
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -207,13 +207,16 @@ class SHACMainWindow(QMainWindow):
                 self.setStyleSheet(f.read())
 
     def _try_init_web_shell(self, web_index: str) -> bool:
-        if not os.path.isfile(web_index):
+        dev_url = os.environ.get("KEEVGO_DEV_URL", "").strip()
+        if not dev_url and not os.path.isfile(web_index):
             return False
         try:
-            from PyQt6.QtCore import QUrl
+            from PyQt6.QtCore import QFile, QIODevice, QUrl
             from PyQt6.QtWebChannel import QWebChannel
+            from PyQt6.QtWebEngineCore import QWebEngineScript, QWebEngineSettings
             from PyQt6.QtWebEngineWidgets import QWebEngineView
             from gui_pyqt.web_bridge import WebBridgeAdapter
+            from gui_pyqt.views.google_auth_dialog import GoogleAuthDialog
             from gui_pyqt.views.node_terminal_dialog import NodeTerminalWindow
             from gui_pyqt.views.screen_mirror_dialog import ScreenMirrorWindow
         except Exception as exc:
@@ -226,6 +229,7 @@ class SHACMainWindow(QMainWindow):
         def _open_terminal(node_id: str, addr: str):
             try:
                 dlg = NodeTerminalWindow(node_id, addr, self.bridge, self)
+                dlg.apply_theme(self.web_adapter._last_state.get("theme", "light") == "dark")
                 self._web_dialogs.append(dlg)
                 dlg.show()
             except Exception as exc:
@@ -234,13 +238,21 @@ class SHACMainWindow(QMainWindow):
         def _open_screen(node_id: str, addr: str):
             try:
                 dlg = ScreenMirrorWindow(node_id, addr, self.bridge, self)
+                dlg.apply_theme(self.web_adapter._last_state.get("theme", "light") == "dark")
                 self._web_dialogs.append(dlg)
                 dlg.show()
             except Exception as exc:
                 self.bridge.log_emitted.emit("ERROR", f"Failed to open Screen Mirror for {node_id}: {exc}")
 
         def _on_theme(theme: str):
-            self._apply_titlebar_theme(is_dark=(theme == "dark"))
+            is_dark = theme == "dark"
+            self._apply_titlebar_theme(is_dark=is_dark)
+            for dlg in list(self._web_dialogs):
+                if hasattr(dlg, "apply_theme"):
+                    try:
+                        dlg.apply_theme(is_dark)
+                    except Exception:
+                        pass
 
         self.web_view = QWebEngineView(self)
         self.web_channel = QWebChannel(self.web_view.page())
@@ -251,15 +263,70 @@ class SHACMainWindow(QMainWindow):
             on_theme_changed=_on_theme,
             parent=self,
         )
+        self._auth_dialog = None
+
+        def _open_auth_dialog(auth_url: str):
+            try:
+                if self._auth_dialog is not None:
+                    try:
+                        self._auth_dialog.close()
+                    except Exception:
+                        pass
+                profs = self.web_adapter.user_controls.auth.detect_chrome_profiles()
+                default_email = profs[0].get("email", "") if profs else ""
+                dlg = GoogleAuthDialog(
+                    auth_url,
+                    default_email=default_email,
+                    on_error=lambda msg: self.web_adapter.report_auth_error(msg),
+                    on_cancelled=lambda: self.web_adapter.cancel_google_login(),
+                    parent=self,
+                )
+                self._auth_dialog = dlg
+                dlg.show()
+            except Exception as exc:
+                self.web_adapter.report_auth_error(f"Failed to open embedded Google sign-in: {exc}")
+
+        def _close_auth_dialog():
+            if self._auth_dialog is not None:
+                try:
+                    self._auth_dialog.mark_completed()
+                except Exception:
+                    pass
+                self._auth_dialog = None
+
+        self.web_adapter.open_auth_dialog.connect(_open_auth_dialog)
+        self.web_adapter.auth_completed.connect(_close_auth_dialog)
+
         self.web_channel.registerObject("keevgoBridge", self.web_adapter)
         self.web_view.page().setWebChannel(self.web_channel)
-        self.web_view.setUrl(QUrl.fromLocalFile(os.path.abspath(web_index)))
+
+        settings = self.web_view.settings()
+        settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True)
+        settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True)
+
+        qfile = QFile(":/qtwebchannel/qwebchannel.js")
+        if qfile.open(QIODevice.OpenModeFlag.ReadOnly):
+            qwc_js = bytes(qfile.readAll()).decode("utf-8", errors="replace")
+            qfile.close()
+            qwc_script = QWebEngineScript()
+            qwc_script.setName("qwebchannel_init")
+            qwc_script.setSourceCode(qwc_js)
+            qwc_script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+            qwc_script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+            qwc_script.setRunsOnSubFrames(False)
+            self.web_view.page().scripts().insert(qwc_script)
+
+        target_url = QUrl(dev_url) if dev_url else QUrl.fromLocalFile(os.path.abspath(web_index))
+        self.web_view.setUrl(target_url)
         self.setCentralWidget(self.web_view)
         self._apply_titlebar_theme(is_dark=False)
         self.bridge.log_emitted.emit("SUCCESS", "KeevGO Desktop UI (QWebEngineView) initialized.")
         return True
 
     def _apply_titlebar_theme(self, is_dark: bool = True):
+        if getattr(self, "_last_titlebar_dark", None) == is_dark:
+            return
+        self._last_titlebar_dark = is_dark
         if sys.platform == "win32":
             try:
                 import ctypes

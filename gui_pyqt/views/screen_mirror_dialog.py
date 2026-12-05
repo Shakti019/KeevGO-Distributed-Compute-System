@@ -144,7 +144,7 @@ class ScreenMirrorWindow(QDialog):
         self._last_request_ts = 0.0
         self.assembler = FrameAssembler()
 
-        self.setWindowTitle(f"Realtime HD Screen Mirror & Control // Node {node_id} ({address})")
+        self.setWindowTitle(f"KeevGO Screen Mirror · {node_id} ({address})")
         icon_path = os.path.abspath(
             os.path.join(os.path.dirname(__file__), "..", "..", "assets", "icon.ico")
         )
@@ -153,32 +153,23 @@ class ScreenMirrorWindow(QDialog):
         self.resize(1024, 660)
         self.setMinimumSize(680, 440)
 
-        self.setStyleSheet("""
-            QDialog { background-color: #090D16; color: #00FF9D; }
-            QLabel { color: #00F0FF; font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif; font-weight: bold; font-size: 13px; }
-            QFrame#canvasBorder { background-color: #050810; border: 2px solid #1E293B; border-radius: 8px; }
-            QComboBox, QCheckBox { background-color: #111827; color: #F8FAFC; border: 1px solid #334155; border-radius: 4px; padding: 4px 10px; font-size: 12px; }
-            QPushButton#btnStart { background-color: #0284C7; color: #FFFFFF; border: none; border-radius: 6px; padding: 8px 16px; font-weight: bold; }
-            QPushButton#btnStart:hover { background-color: #0369A1; }
-            QPushButton#btnStop { background-color: #DC2626; color: #FFFFFF; border: none; border-radius: 6px; padding: 8px 16px; font-weight: bold; }
-            QPushButton#btnCtrl { background-color: #1E293B; color: #F8FAFC; border: 1px solid #475569; border-radius: 6px; padding: 8px 14px; font-weight: bold; }
-            QPushButton#btnCtrlActive { background-color: #D97706; color: #FFFFFF; border: none; border-radius: 6px; padding: 8px 14px; font-weight: bold; }
-        """)
-
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 14, 14, 14)
-        layout.setSpacing(10)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(12)
 
         top_bar = QHBoxLayout()
-        header = QLabel(f"REMOTE DESKTOP // {node_id} [{address}]")
+        header = QLabel(f"Screen Control · {node_id} ({address})")
+        header.setObjectName("mirrorHeader")
         top_bar.addWidget(header)
         top_bar.addStretch()
 
-        self.chk_hd = QCheckBox("Full HD 1080p (Chunked)")
+        self.chk_hd = QCheckBox("Full HD 1080p")
         self.chk_hd.setChecked(True)
         top_bar.addWidget(self.chk_hd)
 
-        top_bar.addWidget(QLabel("Rate:"))
+        lbl_rate = QLabel("Rate:")
+        lbl_rate.setObjectName("mirrorSub")
+        top_bar.addWidget(lbl_rate)
         self.fps_combo = QComboBox()
         self.fps_combo.addItem("1 FPS", 1000)
         self.fps_combo.addItem("3 FPS", 333)
@@ -190,11 +181,13 @@ class ScreenMirrorWindow(QDialog):
 
         self.btn_control = QPushButton("Take Control")
         self.btn_control.setObjectName("btnCtrl")
+        self.btn_control.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_control.clicked.connect(self._toggle_control)
         top_bar.addWidget(self.btn_control)
 
         self.btn_toggle = QPushButton("Start Screen Mirroring")
         self.btn_toggle.setObjectName("btnStart")
+        self.btn_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_toggle.clicked.connect(self._toggle_mirroring)
         top_bar.addWidget(self.btn_toggle)
         layout.addLayout(top_bar)
@@ -202,18 +195,19 @@ class ScreenMirrorWindow(QDialog):
         self.canvas_frame = QFrame()
         self.canvas_frame.setObjectName("canvasBorder")
         canvas_layout = QVBoxLayout(self.canvas_frame)
-        canvas_layout.setContentsMargins(4, 4, 4, 4)
+        canvas_layout.setContentsMargins(6, 6, 6, 6)
 
         self.image_label = RemoteScreenCanvas("Click 'Start Screen Mirroring' to request one-time screen permission.")
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.image_label.setStyleSheet("color: #64748B; font-size: 14px;")
+        self.image_label.setObjectName("mirrorPlaceholder")
         self.image_label.mouse_input.connect(self._send_mouse)
         self.image_label.key_input.connect(self._send_key)
         canvas_layout.addWidget(self.image_label)
         layout.addWidget(self.canvas_frame, stretch=1)
 
         footer = QHBoxLayout()
-        self.lbl_stats = QLabel("Status: Standby | Frames: 0 | Control: OFF")
+        self.lbl_stats = QLabel("Status: Standby  ·  Frames: 0  ·  Control: OFF")
+        self.lbl_stats.setObjectName("mirrorSub")
         footer.addWidget(self.lbl_stats)
         layout.addLayout(footer)
 
@@ -223,6 +217,42 @@ class ScreenMirrorWindow(QDialog):
 
         if self.bridge:
             self.bridge.task_response_received.connect(self.on_task_response)
+
+        self.apply_theme(True)
+
+    def apply_theme(self, is_dark: bool = True):
+        bg = "#09090B" if is_dark else "#FFFFFF"
+        surface = "#111113" if is_dark else "#F4F4F5"
+        canvas_bg = "#050507" if is_dark else "#09090B"
+        border = "#27272A" if is_dark else "#E4E4E7"
+        fg = "#F4F4F5" if is_dark else "#18181B"
+        muted = "#A1A1AA" if is_dark else "#52525B"
+        btn_ctrl_hover = "#27272A" if is_dark else "#E4E4E7"
+        self.setStyleSheet(f"""
+            QDialog {{ background-color: {bg}; color: {fg}; }}
+            QLabel#mirrorHeader {{ color: {fg}; font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif; font-weight: 700; font-size: 13px; }}
+            QLabel#mirrorSub {{ color: {muted}; font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif; font-size: 12px; }}
+            QLabel#mirrorPlaceholder {{ color: #71717A; font-size: 13px; }}
+            QFrame#canvasBorder {{ background-color: {canvas_bg}; border: 1px solid {border}; border-radius: 12px; }}
+            QComboBox, QCheckBox {{ background-color: {surface}; color: {fg}; border: 1px solid {border}; border-radius: 8px; padding: 5px 10px; font-size: 12px; }}
+            QPushButton#btnStart {{ background-color: #2563EB; color: #FFFFFF; border: none; border-radius: 10px; padding: 8px 16px; font-weight: 600; font-size: 12px; }}
+            QPushButton#btnStart:hover {{ background-color: #3B82F6; }}
+            QPushButton#btnStop {{ background-color: #DC2626; color: #FFFFFF; border: none; border-radius: 10px; padding: 8px 16px; font-weight: 600; font-size: 12px; }}
+            QPushButton#btnStop:hover {{ background-color: #EF4444; }}
+            QPushButton#btnCtrl {{ background-color: {surface}; color: {fg}; border: 1px solid {border}; border-radius: 10px; padding: 8px 14px; font-weight: 600; font-size: 12px; }}
+            QPushButton#btnCtrl:hover {{ background-color: {btn_ctrl_hover}; }}
+            QPushButton#btnCtrlActive {{ background-color: #D97706; color: #FFFFFF; border: none; border-radius: 10px; padding: 8px 14px; font-weight: 600; font-size: 12px; }}
+        """)
+        if os.name == "nt":
+            try:
+                import ctypes
+                hwnd = int(self.winId())
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(ctypes.c_int(1 if is_dark else 0)), 4)
+                col = 0x09090B if is_dark else 0xFFFFFF
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(ctypes.c_int(col)), 4)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(ctypes.c_int(col)), 4)
+            except Exception:
+                pass
 
     def _toggle_mirroring(self):
         if not self.is_mirroring:
@@ -337,7 +367,8 @@ class ScreenMirrorWindow(QDialog):
                 self._set_control_active(True)
             else:
                 self._set_control_active(False)
-                self.lbl_stats.setText("Status: Remote control denied by node")
+                err = resp.get("stderr") or "Remote control denied by node"
+                self.lbl_stats.setText(f"Status: {err}")
             return
 
         if not self.is_mirroring or action not in ("screen.start", "screen.frame", "screen.mirror", "screen.frame_chunk"):

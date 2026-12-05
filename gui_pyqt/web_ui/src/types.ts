@@ -101,3 +101,175 @@ export interface TurnRecord {
   tools: ToolCallRecord[];
 }
 
+export interface HardwareGpuInfo {
+  index: number;
+  name: string;
+  vram_used_mb: number;
+  vram_total_mb: number;
+  util_percent: number;
+  mem_util_percent: number;
+  temp_c: number;
+  power_w: number;
+  power_limit_w: number;
+  fan_percent: number;
+  clock_mhz?: number;
+  mem_clock_mhz?: number;
+  pstate?: string;
+  pcie_gen?: number;
+  pcie_width?: number;
+  power_min_w?: number;
+  power_max_w?: number;
+  vendor: string;
+}
+
+export interface HardwareDiskInfo {
+  device: string;
+  mountpoint: string;
+  fstype: string;
+  total_gb: number;
+  used_gb: number;
+  free_gb: number;
+  percent: number;
+}
+
+export interface HardwareNicInfo {
+  name: string;
+  is_up: boolean;
+  speed_mbps: number;
+  ipv4: string;
+  mac: string;
+  bytes_sent_mb: number;
+  bytes_recv_mb: number;
+}
+
+export interface HardwareProcessInfo {
+  pid: number;
+  name: string;
+  cpu_percent: number;
+  memory_mb: number;
+  status: string;
+}
+
+export interface HardwareSnapshot {
+  node_id?: string;
+  error?: string;
+  ts: number;
+  system: {
+    hostname: string;
+    os: string;
+    release: string;
+    arch: string;
+    processor: string;
+    uptime_sec: number;
+    is_admin: boolean;
+  };
+  cpu: {
+    physical_cores: number;
+    logical_cores: number;
+    total_percent: number;
+    per_core: number[];
+    per_core_mhz?: number[];
+    freq_mhz: number;
+    max_freq_mhz: number;
+    package_power_w?: number | null;
+    boost_mode?: string;
+    max_throttle_pct?: number;
+    load_avg: number[];
+    power_plan: string;
+  };
+  memory: {
+    total_gb: number;
+    used_gb: number;
+    available_gb: number;
+    cached_gb: number;
+    percent: number;
+    swap_total_gb: number;
+    swap_used_gb: number;
+    swap_percent: number;
+  };
+  gpus: HardwareGpuInfo[];
+  disks: HardwareDiskInfo[];
+  sensors: {
+    temps: { label: string; current_c: number }[];
+    fans: { label: string; rpm: number }[];
+    battery: {
+      present: boolean;
+      percent: number | null;
+      plugged: boolean | null;
+      secs_left: number | null;
+    };
+  };
+  network: HardwareNicInfo[];
+  display: { supported: boolean; brightness_percent: number | null };
+  usb_devices: { name: string; category: string; status: string }[];
+  top_processes: HardwareProcessInfo[];
+  compute_policy?: {
+    execution_state: "accepting" | "paused" | "draining";
+    performance_mode: "eco" | "balanced" | "performance";
+    max_cpu_percent: number;
+    max_ram_mb: number;
+    max_concurrent_tasks: number;
+    thermal_ceiling_c: number;
+    cpu_affinity_cores: number[];
+    gpu_device_ids?: number[];
+  };
+  execution_status?: {
+    allowed: boolean;
+    reason: string;
+  };
+  capabilities: {
+    can_brightness: boolean;
+    can_power_plan: boolean;
+    can_gpu_limit: boolean;
+    can_fan_control?: boolean;
+    has_battery?: boolean;
+    has_per_core_mhz?: boolean;
+    has_temp_sensors?: boolean;
+    has_compute_guard?: boolean;
+    is_admin: boolean;
+  };
+}
+
+export interface HardwareControlResult {
+  node_id?: string;
+  ok: boolean;
+  message?: string;
+  error?: string;
+}
+
+export interface UserControlPolicy {
+  status: "active" | "suspended" | "banned";
+  ban_reason: string;
+  plan_tier: string;
+  max_devices: number;
+  daily_task_limit: number;
+  daily_agent_runs_limit: number;
+  tasks_today: number;
+  agent_runs_today: number;
+  allow_gateway: boolean;
+  allow_add_device: boolean;
+  allow_screen_mirror: boolean;
+  allow_remote_input: boolean;
+  allow_hardware_inspector: boolean;
+  allow_hardware_control: boolean;
+  allow_agent_studio: boolean;
+  allow_terminal: boolean;
+  allow_ai_browser: boolean;
+  allow_model_download: boolean;
+}
+
+export interface AuthState {
+  authenticated: boolean;
+  user: {
+    user_id: string;
+    email: string;
+    full_name: string;
+    avatar_url: string;
+  } | null;
+  controls: UserControlPolicy;
+  ttl_days_remaining: number;
+  restricted: boolean;
+  restriction_reason: string;
+  auth_error?: string;
+}
+

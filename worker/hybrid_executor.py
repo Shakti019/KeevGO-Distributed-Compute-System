@@ -62,6 +62,17 @@ try:
 except Exception:
     from os_controller import OSController  # type: ignore
 
+try:
+    from worker.compute_guard import apply_gpu_env, apply_os_limits_to_pid, check_execution_allowed, get_compute_policy
+except Exception:
+    try:
+        from compute_guard import apply_gpu_env, apply_os_limits_to_pid, check_execution_allowed, get_compute_policy  # type: ignore
+    except Exception:
+        apply_gpu_env = None  # type: ignore
+        apply_os_limits_to_pid = None  # type: ignore
+        check_execution_allowed = None  # type: ignore
+        get_compute_policy = None  # type: ignore
+
 
 class HybridExecutorInterface(ABC):
     """Interface for unified Browser + OS + File execution."""
@@ -267,7 +278,33 @@ class HybridExecutor(HybridExecutorInterface):
                 pid = self.os_ctrl.launch_app(str(args.get("command", "")), str(args.get("cwd", task_dir)))
                 return TaskResult(task.task_id, act, "accepted", json.dumps({"pid": pid}), "", "os launched")
 
+            if act == "hardware.snapshot":
+                from worker.hardware_inspector import collect_hardware_snapshot
+                snap = collect_hardware_snapshot(workspace_root=self.workspace_root)
+                return TaskResult(task.task_id, act, "accepted", json.dumps(snap), "", "hardware snapshot")
+
+            if act == "hardware.control":
+                from worker.hardware_inspector import execute_hardware_control
+                res = execute_hardware_control(
+                    str(args.get("command", "")),
+                    dict(args.get("params") or {}),
+                    workspace_root=self.workspace_root,
+                )
+                return TaskResult(
+                    task.task_id,
+                    act,
+                    "accepted" if res.get("ok") else "rejected",
+                    json.dumps(res),
+                    str(res.get("error", "")),
+                    str(res.get("message", "hardware control")),
+                )
+
             if act == "python.exec":
+                step_id = str(args.get("step_id", ""))
+                if step_id not in ("hw_snap", "hw_ctrl") and check_execution_allowed is not None:
+                    allowed, reason = check_execution_allowed(self.apps_root)
+                    if not allowed:
+                        return TaskResult(task.task_id, act, "rejected", "", reason, "compute guard blocked")
                 t0 = time.time()
                 rel_script = str(args.get("file_path", "")).strip()
                 if rel_script:
@@ -292,15 +329,42 @@ class HybridExecutor(HybridExecutorInterface):
                 })
                 if "upstream_context" in args:
                     env["SHAC_UPSTREAM_CONTEXT"] = json.dumps(args["upstream_context"])
-                res = subprocess.run([sys.executable, spath], cwd=task_dir, env=env, capture_output=True, text=True, timeout=int(args.get("timeout", 120)))
+                policy = get_compute_policy(self.apps_root) if get_compute_policy else {}
+                if step_id not in ("hw_snap", "hw_ctrl") and apply_gpu_env and policy:
+                    apply_gpu_env(env, policy)
+                proc = subprocess.Popen(
+                    [sys.executable, spath],
+                    cwd=task_dir,
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                if step_id not in ("hw_snap", "hw_ctrl") and apply_os_limits_to_pid and policy:
+                    apply_os_limits_to_pid(proc.pid, policy)
+                stdout_s, stderr_s = proc.communicate(timeout=int(args.get("timeout", 120)))
                 dur_ms = int((time.time() - t0) * 1000)
-                return TaskResult(task.task_id, act, "accepted" if res.returncode == 0 else "rejected", res.stdout, res.stderr, f"exit:{res.returncode} ({dur_ms}ms)")
+                return TaskResult(task.task_id, act, "accepted" if proc.returncode == 0 else "rejected", stdout_s or "", stderr_s or "", f"exit:{proc.returncode} ({dur_ms}ms)")
 
             if act == "shell.exec":
+                if check_execution_allowed is not None:
+                    allowed, reason = check_execution_allowed(self.apps_root)
+                    if not allowed:
+                        return TaskResult(task.task_id, act, "rejected", "", reason, "compute guard blocked")
                 t0 = time.time()
-                res = subprocess.run(str(args.get("command", "")), shell=True, cwd=task_dir, capture_output=True, text=True, timeout=int(args.get("timeout", 120)))
+                proc = subprocess.Popen(
+                    str(args.get("command", "")),
+                    shell=True,
+                    cwd=task_dir,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                if apply_os_limits_to_pid and get_compute_policy:
+                    apply_os_limits_to_pid(proc.pid, get_compute_policy(self.apps_root))
+                stdout_s, stderr_s = proc.communicate(timeout=int(args.get("timeout", 120)))
                 dur_ms = int((time.time() - t0) * 1000)
-                return TaskResult(task.task_id, act, "accepted" if res.returncode == 0 else "rejected", res.stdout, res.stderr, f"exit:{res.returncode} ({dur_ms}ms)")
+                return TaskResult(task.task_id, act, "accepted" if proc.returncode == 0 else "rejected", stdout_s or "", stderr_s or "", f"exit:{proc.returncode} ({dur_ms}ms)")
 
             return TaskResult(task.task_id, act, "rejected", "", f"Unknown action: {act}", "unsupported")
         except Exception as exc:

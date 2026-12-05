@@ -162,7 +162,7 @@ def _sign_hmac(secret, payload):
 def _connect_socket():
     sock = socket.create_connection((host, int(port)), timeout=15)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-    sock.settimeout(None)
+    sock.settimeout(25)
     if invitation.get("tls"):
         ctx = ssl.create_default_context()
         if not invitation.get("tls_verify", False):
@@ -253,6 +253,8 @@ while True:
                     stdout, stderr, result = "", "", "ok"
                     if not is_approved:
                         result = "rejected"
+                        if act in ("screen.start", "input.start"):
+                            stderr = "Full Control OFF on worker"
                     else:
                         try:
                             if act in ("shell.exec", "cmd.run", "powershell.run", "bash.run"):
@@ -450,12 +452,13 @@ while True:
                         pool = media_pool if kind == "media" else (gpu_pool if kind == "gpu" else cpu_pool)
                         pool.submit(_execute_task, task, ok, kind)
                 finally:
+                    _write_st(False, "reconnecting")
                     cpu_pool.shutdown(wait=False)
                     gpu_pool.shutdown(wait=False)
                     media_pool.shutdown(wait=False)
             finally:
                 reader.close()
-    except OSError:
+    except Exception:
         time.sleep(3)
 '''
 

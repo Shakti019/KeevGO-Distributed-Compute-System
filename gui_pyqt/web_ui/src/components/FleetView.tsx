@@ -27,6 +27,7 @@ interface FleetViewProps {
   onGenerateInvite: () => Promise<string>;
   onApproveNode: (requestId: string) => void;
   onRejectNode: (requestId: string) => void;
+  onInspectHardware: (node: ActiveNode) => void;
   onOpenTerminal: (nodeId: string, addr: string) => void;
   onOpenScreen: (nodeId: string, addr: string) => void;
   onDeployTab: (nodeId: string) => void;
@@ -53,6 +54,7 @@ export function FleetView({
   onGenerateInvite,
   onApproveNode,
   onRejectNode,
+  onInspectHardware,
   onOpenTerminal,
   onOpenScreen,
   onDeployTab,
@@ -61,6 +63,14 @@ export function FleetView({
 }: FleetViewProps) {
   const [menuNodeId, setMenuNodeId] = useState<string | null>(null);
   const [inviteCmd, setInviteCmd] = useState<string | null>(null);
+  const [cmdModeTab, setCmdModeTab] = useState<"cli" | "linux" | "windows" | "lan">("cli");
+  const [relayUrl, setRelayUrl] = useState("http://127.0.0.1:8080");
+  const [globalJoin, setGlobalJoin] = useState<{
+    code: string;
+    linux_cmd: string;
+    windows_cmd: string;
+    cli_cmd: string;
+  } | null>(null);
   const [copied, setCopied] = useState(false);
   const [loadingInvite, setLoadingInvite] = useState(false);
 
@@ -69,9 +79,13 @@ export function FleetView({
   const handleOpenInvite = async () => {
     setLoadingInvite(true);
     try {
-      const cmd = await onGenerateInvite();
-      if (cmd) {
-        setInviteCmd(cmd);
+      const [cmd, gj] = await Promise.all([
+        onGenerateInvite(),
+        keevgoBridge.createGlobalJoinCode(relayUrl),
+      ]);
+      if (gj) setGlobalJoin(gj);
+      if (cmd || gj) {
+        setInviteCmd(cmd || gj?.cli_cmd || "");
         setCopied(false);
       }
     } finally {
@@ -79,9 +93,18 @@ export function FleetView({
     }
   };
 
+  const activeModalCommand =
+    cmdModeTab === "cli"
+      ? globalJoin?.cli_cmd || ""
+      : cmdModeTab === "linux"
+      ? globalJoin?.linux_cmd || ""
+      : cmdModeTab === "windows"
+      ? globalJoin?.windows_cmd || ""
+      : inviteCmd || "";
+
   const handleCopyInvite = async () => {
-    if (!inviteCmd) return;
-    const ok = await keevgoBridge.copyToClipboard(inviteCmd);
+    if (!activeModalCommand) return;
+    const ok = await keevgoBridge.copyToClipboard(activeModalCommand);
     if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -98,10 +121,10 @@ export function FleetView({
             initial={{ opacity: 0, y: -14 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -14 }}
-            className={`mx-auto mb-5 w-full max-w-4xl rounded-2xl border p-3.5 backdrop-blur-md transition-colors ${
+            className={`mx-auto mb-5 w-full max-w-4xl rounded-2xl border p-3.5 transition-colors ${
               isDark
-                ? "border-amber-500/30 bg-amber-500/10 text-amber-100"
-                : "border-amber-300/80 bg-amber-50/90 text-amber-950 shadow-sm"
+                ? "border-amber-500/30 bg-zinc-900 text-amber-100"
+                : "border-amber-300/80 bg-amber-50 text-amber-950 shadow-sm"
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -185,7 +208,7 @@ export function FleetView({
         </motion.div>
 
         <div className="grid w-full max-w-4xl grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-          <AnimatePresence mode="popLayout">
+          <AnimatePresence>
             {activeNodes.map((node, idx) => {
               const ring = RING_COLORS[idx % RING_COLORS.length];
               const initial = (node.name || node.id || "N").charAt(0).toUpperCase();
@@ -197,13 +220,12 @@ export function FleetView({
               return (
                 <motion.div
                   key={node.id}
-                  layout
                   initial={{ opacity: 0, y: 12, scale: 0.96 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.92 }}
                   whileHover={{ y: -4 }}
                   transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                  onClick={() => onOpenTerminal(node.id, node.addr)}
+                  onClick={() => onInspectHardware(node)}
                   className={`group relative flex cursor-pointer flex-col items-center rounded-2xl border p-5 transition-all duration-200 ${
                     isDark
                       ? "border-zinc-800/90 bg-zinc-900/75 shadow-dark-card hover:border-zinc-700 hover:bg-zinc-900"
@@ -236,10 +258,10 @@ export function FleetView({
                           animate={{ opacity: 1, scale: 1, y: 0 }}
                           exit={{ opacity: 0, scale: 0.94, y: -4 }}
                           transition={{ duration: 0.14 }}
-                          className={`absolute right-0 mt-1 w-44 rounded-xl border p-1.5 text-left text-xs shadow-xl backdrop-blur-md ${
+                          className={`absolute right-0 mt-1 w-44 rounded-xl border p-1.5 text-left text-xs shadow-xl ${
                             isDark
-                              ? "border-zinc-800 bg-zinc-950/95 text-zinc-200"
-                              : "border-zinc-200 bg-white/95 text-zinc-800"
+                              ? "border-zinc-800 bg-zinc-950 text-zinc-200"
+                              : "border-zinc-200 bg-white text-zinc-800"
                           }`}
                         >
                           <button
@@ -431,7 +453,7 @@ export function FleetView({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
             onClick={() => setInviteCmd(null)}
           >
             <motion.div
@@ -448,9 +470,11 @@ export function FleetView({
             >
               <div className="mb-3 flex items-center justify-between">
                 <div>
-                  <h3 className="text-base font-semibold">Zero-Install Device Invite</h3>
+                  <h3 className="text-base font-semibold">
+                    Command Mode Connect {globalJoin?.code ? `(${globalJoin.code})` : ""}
+                  </h3>
                   <p className={`text-xs ${isDark ? "text-zinc-400" : "text-zinc-500"}`}>
-                    Paste this single command into PowerShell, CMD, or bash on any target device.
+                    Run one short command on any VPS, Linux, or Windows device to connect globally.
                   </p>
                 </div>
                 <button
@@ -464,6 +488,51 @@ export function FleetView({
                 </button>
               </div>
 
+              <div className="mb-3 flex items-center gap-2">
+                <input
+                  value={relayUrl}
+                  onChange={(e) => setRelayUrl(e.target.value)}
+                  placeholder="https://relay.yourdomain.com"
+                  className={`flex-1 rounded-xl border px-3 py-1.5 text-xs outline-none ${
+                    isDark ? "border-zinc-800 bg-zinc-900 text-zinc-200" : "border-zinc-200 bg-zinc-50 text-zinc-800"
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const gj = await keevgoBridge.createGlobalJoinCode(relayUrl);
+                    if (gj) setGlobalJoin(gj);
+                  }}
+                  className="rounded-xl bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-700"
+                >
+                  New Code
+                </button>
+              </div>
+
+              <div className="mb-3 flex gap-1.5">
+                {[
+                  { id: "cli", label: "KeevGO CLI" },
+                  { id: "linux", label: "VPS / Linux" },
+                  { id: "windows", label: "Windows PS" },
+                  { id: "lan", label: "LAN Fallback" },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setCmdModeTab(tab.id as "cli" | "linux" | "windows" | "lan")}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      cmdModeTab === tab.id
+                        ? "bg-blue-600 text-white"
+                        : isDark
+                        ? "bg-zinc-900 text-zinc-400 hover:text-zinc-100"
+                        : "bg-zinc-100 text-zinc-600 hover:text-zinc-900"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
               <pre
                 className={`max-h-40 select-all overflow-auto rounded-xl border p-3 font-mono text-[11px] leading-relaxed ${
                   isDark
@@ -471,12 +540,14 @@ export function FleetView({
                     : "border-zinc-200 bg-zinc-50 text-zinc-700"
                 }`}
               >
-                {inviteCmd}
+                {activeModalCommand}
               </pre>
 
               <div className="mt-4 flex items-center justify-between">
                 <span className="text-xs opacity-60">
-                  Length: {inviteCmd.length} chars (Windows CMD safe &lt; 8,191)
+                  {cmdModeTab === "lan"
+                    ? `LAN String: ${activeModalCommand.length} chars`
+                    : `Global Short Code: ${globalJoin?.code || "KV-READY"}`}
                 </span>
                 <motion.button
                   whileHover={{ scale: 1.03 }}
@@ -485,7 +556,7 @@ export function FleetView({
                   className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-500"
                 >
                   {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  <span>{copied ? "Copied!" : "Copy Join Command"}</span>
+                  <span>{copied ? "Copied!" : "Copy Command"}</span>
                 </motion.button>
               </div>
             </motion.div>

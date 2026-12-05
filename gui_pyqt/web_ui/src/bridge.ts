@@ -1,4 +1,7 @@
 import type {
+  AuthState,
+  HardwareControlResult,
+  HardwareSnapshot,
   LogEntry,
   ModelEntry,
   SkillEntry,
@@ -39,10 +42,18 @@ interface QtWebChannelObject {
   task_json_received?: { connect: (cb: (jsonStr: string) => void) => void };
   agent_event_json?: { connect: (cb: (jsonStr: string) => void) => void };
   model_download_json?: { connect: (cb: (jsonStr: string) => void) => void };
+  hardware_snapshot_json?: { connect: (cb: (jsonStr: string) => void) => void };
+  hardware_control_json?: { connect: (cb: (jsonStr: string) => void) => void };
+  auth_state_json?: { connect: (cb: (jsonStr: string) => void) => void };
   get_initial_state?: (cb: (jsonStr: string) => void) => void;
+  get_auth_state?: (cb: (jsonStr: string) => void) => void;
+  start_google_login?: () => void;
+  sign_out?: () => void;
+  sync_user_controls?: () => void;
   start_server?: (host: string, port: number, mode: string) => void;
   stop_server?: () => void;
   create_channel?: (endpoint: string, cb: (cmd: string) => void) => void;
+  create_global_join_code?: (relayUrl: string, cb: (jsonStr: string) => void) => void;
   copy_to_clipboard?: (text: string, cb: (ok: boolean) => void) => void;
   approve_node?: (requestId: string) => void;
   reject_node?: (requestId: string) => void;
@@ -64,6 +75,8 @@ interface QtWebChannelObject {
   stop_agent_loop?: () => void;
   download_model?: (modelId: string) => void;
   cancel_download?: () => void;
+  request_hardware_snapshot?: (nodeId: string) => void;
+  send_hardware_control?: (nodeId: string, command: string, paramsJson: string) => void;
 }
 
 declare global {
@@ -81,6 +94,9 @@ type LogListener = (entry: LogEntry) => void;
 type TaskListener = (resp: TaskResponse) => void;
 type AgentListener = (evt: AgentLoopEvent) => void;
 type DownloadListener = (evt: ModelDownloadEvent) => void;
+type HardwareListener = (snap: HardwareSnapshot) => void;
+type HardwareCtrlListener = (res: HardwareControlResult) => void;
+type AuthListener = (auth: AuthState) => void;
 
 class KeevGOClientBridge {
   private qtObj: QtWebChannelObject | null = null;
@@ -89,6 +105,9 @@ class KeevGOClientBridge {
   private taskListeners = new Set<TaskListener>();
   private agentListeners = new Set<AgentListener>();
   private downloadListeners = new Set<DownloadListener>();
+  private hardwareListeners = new Set<HardwareListener>();
+  private hardwareCtrlListeners = new Set<HardwareCtrlListener>();
+  private authListeners = new Set<AuthListener>();
   public isDesktop = false;
 
   private mockState: SwarmState = {
@@ -102,10 +121,11 @@ class KeevGOClientBridge {
   };
 
   constructor() {
-    this.initQtChannel();
+    this.initQtChannel(0);
   }
 
-  private initQtChannel() {
+  private initQtChannel(attempt = 0) {
+    if (this.qtObj) return;
     if (window.qt?.webChannelTransport && window.QWebChannel) {
       new window.QWebChannel(window.qt.webChannelTransport, (channel) => {
         const obj = channel.objects.keevgoBridge;
@@ -158,6 +178,33 @@ class KeevGOClientBridge {
           }
         });
 
+        obj.hardware_snapshot_json?.connect((raw) => {
+          try {
+            const parsed = JSON.parse(raw) as HardwareSnapshot;
+            this.hardwareListeners.forEach((fn) => fn(parsed));
+          } catch {
+            // ignore
+          }
+        });
+
+        obj.hardware_control_json?.connect((raw) => {
+          try {
+            const parsed = JSON.parse(raw) as HardwareControlResult;
+            this.hardwareCtrlListeners.forEach((fn) => fn(parsed));
+          } catch {
+            // ignore
+          }
+        });
+
+        obj.auth_state_json?.connect((raw) => {
+          try {
+            const parsed = JSON.parse(raw) as AuthState;
+            this.authListeners.forEach((fn) => fn(parsed));
+          } catch {
+            // ignore
+          }
+        });
+
         obj.get_initial_state?.((raw) => {
           try {
             const parsed = JSON.parse(raw) as SwarmState;
@@ -166,7 +213,18 @@ class KeevGOClientBridge {
             // ignore
           }
         });
+
+        obj.get_auth_state?.((raw) => {
+          try {
+            const parsed = JSON.parse(raw) as AuthState;
+            this.authListeners.forEach((fn) => fn(parsed));
+          } catch {
+            // ignore
+          }
+        });
       });
+    } else if (attempt < 50) {
+      setTimeout(() => this.initQtChannel(attempt + 1), 100);
     }
   }
 
@@ -196,12 +254,105 @@ class KeevGOClientBridge {
     return () => this.downloadListeners.delete(cb);
   }
 
+  onHardwareSnapshot(cb: HardwareListener) {
+    this.hardwareListeners.add(cb);
+    return () => this.hardwareListeners.delete(cb);
+  }
+
+  onHardwareControl(cb: HardwareCtrlListener) {
+    this.hardwareCtrlListeners.add(cb);
+    return () => this.hardwareCtrlListeners.delete(cb);
+  }
+
+  onAuthState(cb: AuthListener) {
+    this.authListeners.add(cb);
+    if (this.qtObj?.get_auth_state) {
+      this.qtObj.get_auth_state((raw) => {
+        try {
+          cb(JSON.parse(raw) as AuthState);
+        } catch {
+          // ignore
+        }
+      });
+    }
+    return () => this.authListeners.delete(cb);
+  }
+
+  startGoogleLogin() {
+    this.qtObj?.start_google_login?.();
+  }
+
+  signOut() {
+    this.qtObj?.sign_out?.();
+  }
+
+  syncUserControls() {
+    this.qtObj?.sync_user_controls?.();
+  }
+
+  createGlobalJoinCode(relayUrl = ""): Promise<{
+    code: string;
+    channel_id: string;
+    relay_url: string;
+    linux_cmd: string;
+    windows_cmd: string;
+    cli_cmd: string;
+  } | null> {
+    if (!this.qtObj?.create_global_join_code) {
+      const base = (relayUrl || "http://127.0.0.1:8080").replace(/\/+$/, "");
+      return Promise.resolve({
+        code: "KV-DEMO",
+        channel_id: "SWARM-DEMO",
+        relay_url: base,
+        linux_cmd: `curl -sL ${base}/join/KV-DEMO | python3 -`,
+        windows_cmd: `irm ${base}/ps/KV-DEMO | iex`,
+        cli_cmd: `python -m vps.node_runner join KV-DEMO --relay ${base}`,
+      });
+    }
+    return new Promise((resolve) => {
+      this.qtObj?.create_global_join_code?.(relayUrl, (raw) => {
+        try {
+          resolve(raw ? JSON.parse(raw) : null);
+        } catch {
+          resolve(null);
+        }
+      });
+    });
+  }
+
+  requestHardwareSnapshot(nodeId: string) {
+    this.qtObj?.request_hardware_snapshot?.(nodeId);
+  }
+
+  sendHardwareControl(nodeId: string, command: string, params: Record<string, unknown> = {}) {
+    this.qtObj?.send_hardware_control?.(nodeId, command, JSON.stringify(params));
+  }
+
   startServer(host = "0.0.0.0", port = 8765, mode = "lan") {
-    this.qtObj?.start_server?.(host, port, mode);
+    if (this.qtObj?.start_server) {
+      this.qtObj.start_server(host, port, mode);
+      return;
+    }
+    this.emitMockLog("ERROR", "Desktop bridge not connected yet. Retry in a moment.");
   }
 
   stopServer() {
-    this.qtObj?.stop_server?.();
+    if (this.qtObj?.stop_server) {
+      this.qtObj.stop_server();
+      return;
+    }
+    this.emitMockLog("ERROR", "Desktop bridge not connected yet.");
+  }
+
+  private emitMockLog(level: string, message: string) {
+    this.logListeners.forEach((fn) =>
+      fn({
+        id: `${Date.now()}`,
+        ts: new Date().toLocaleTimeString([], { hour12: false }),
+        level,
+        message,
+      })
+    );
   }
 
   createChannel(endpoint: string): Promise<string> {

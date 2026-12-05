@@ -84,13 +84,18 @@ class SwarmBridge(QObject):
 
                 self.loop.run_until_complete(self.server.start())
                 self.server_running = True
-                self.emit_state()
+                if not self.channel:
+                    self.channel = Channel.create(transport_type=mode, endpoint=f"{adv_host}:{port}")
+                    self.server.channels[self.channel.channel_id] = self.channel
+                    self.server.active_channel_id = self.channel.channel_id
+                    self.server._save_persistent_channels()
+                self._state_sync_requested.emit()
                 self.log_emitted.emit("SUCCESS", f"SHAC Server listening on {listen_host}:{port} (Advertising {adv_host}:{port})")
 
                 self.loop.run_forever()
             except Exception as e:
                 self.server_running = False
-                self.emit_state()
+                self._state_sync_requested.emit()
                 self.log_emitted.emit("ERROR", f"Failed to start server on port {port}: {e}")
 
         self.loop_thread = threading.Thread(target=run_loop, daemon=True)
@@ -103,14 +108,30 @@ class SwarmBridge(QObject):
             return
 
         self.poll_timer.stop()
+        srv = self.server
+        old_loop = self.loop
+        old_thread = self.loop_thread
         async def _shutdown():
-            if hasattr(self.server, 'stop'):
-                await self.server.stop()
-            self.loop.stop()
+            if hasattr(srv, 'stop'):
+                await srv.stop()
+            old_loop.stop()
 
-        asyncio.run_coroutine_threadsafe(_shutdown(), self.loop)
+        fut = asyncio.run_coroutine_threadsafe(_shutdown(), old_loop)
+        try:
+            fut.result(timeout=2.0)
+        except Exception:
+            pass
+        if old_thread and old_thread.is_alive():
+            old_thread.join(timeout=1.5)
         self.server_running = False
         self._deployed_tab_nodes.clear()
+        if srv and hasattr(srv, "_state_lock"):
+            with srv._state_lock:
+                srv.sessions.clear()
+                srv.pending.clear()
+        self.server = None
+        self.loop = None
+        self.loop_thread = None
         self.emit_state()
         self.log_emitted.emit("INFO", "SHAC Server stopped successfully.")
 
@@ -130,7 +151,11 @@ class SwarmBridge(QObject):
 
         resolved_endpoint = f"{host_part}:{port_part}"
 
-        self.channel = Channel.create(transport_type="auto", endpoint=resolved_endpoint)
+        if self.channel is not None:
+            self.channel.endpoint = resolved_endpoint
+        else:
+            self.channel = Channel.create(transport_type="auto", endpoint=resolved_endpoint)
+
         if self.server:
             self.server.channels[self.channel.channel_id] = self.channel
             self.server.active_channel_id = self.channel.channel_id
@@ -171,7 +196,9 @@ class SwarmBridge(QObject):
             ),
             self.loop
         )
-        self.log_emitted.emit("INFO", f"Dispatched task '{action}' ({params}) to target '{target_node}'")
+        is_stream_noise = action.startswith(("screen.", "input.", "app.deploy_chunk")) or action in ("os.telemetry", "hardware.snapshot")
+        if not is_stream_noise:
+            self.log_emitted.emit("INFO", f"Dispatched task '{action}' ({params}) to target '{target_node}'")
         return resolved_task_id
 
     def deploy_device_tab(self, target_node: str):
@@ -273,8 +300,9 @@ class SwarmBridge(QObject):
                             "status": "Accepted",
                             "capabilities": getattr(session, 'capabilities', {}) or {},
                         })
-                        if nid not in self._deployed_tab_nodes:
-                            self._deployed_tab_nodes.add(nid)
+                        deploy_key = (node_name or nid).strip().lower()
+                        if deploy_key not in self._deployed_tab_nodes:
+                            self._deployed_tab_nodes.add(deploy_key)
                             self.deploy_device_tab(nid)
 
                 # Pending requests snapshot already captured atomically above

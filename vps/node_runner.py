@@ -1,0 +1,227 @@
+"""KeevGO Global Command-Mode CLI & Outbound Relay Worker."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import secrets
+import sys
+import urllib.request
+import uuid
+
+from vps.cli_banner import (
+    GREEN,
+    RED,
+    RESET,
+    print_command_table,
+    print_keevgo_banner,
+    print_step,
+)
+from vps.node_bundle import (
+    create_encrypted_bundle,
+    default_bundle_dir,
+    request_admin_consent,
+)
+
+
+def _fetch_json(url: str, method: str = "GET", body: dict | None = None) -> dict:
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Content-Type": "application/json"} if body is not None else {}
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=12) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
+    try:
+        import websockets  # type: ignore
+    except ImportError:
+        print(f"{RED}Missing 'websockets' package. Run: pip install websockets{RESET}")
+        return
+
+    from worker.hardware_inspector import collect_hardware_snapshot, execute_hardware_control
+    from worker.hybrid_executor import HybridExecutor, TaskRequest
+
+    apps_dir = str(default_bundle_dir() / "apps")
+    ws_dir = str(default_bundle_dir() / "workspaces")
+    executor = HybridExecutor(workspace_root=ws_dir, apps_root=apps_dir)
+
+    node_id = bundle_meta["device_id"]
+    ws_url = f"{relay_ws_url.rstrip('/')}/ws/worker/{bundle_meta['channel_id']}?node_id={node_id}"
+
+    while True:
+        try:
+            async with websockets.connect(ws_url, ping_interval=20, ping_timeout=20) as ws:
+                snap = collect_hardware_snapshot(ws_dir)
+                hello = {
+                    "type": "worker_hello",
+                    "node_id": node_id,
+                    "name": platform.node(),
+                    "os": platform.system(),
+                    "arch": platform.machine(),
+                    "gpu_count": len(snap.get("gpus") or []),
+                    "capabilities": snap.get("capabilities") or {},
+                    "consent_granted": True,
+                }
+                await ws.send(json.dumps(hello))
+                print(f"{GREEN}[ONLINE]{RESET} Connected to Global Relay as {node_id}")
+                print_command_table()
+
+                async for raw in ws:
+                    msg = json.loads(raw)
+                    mtype = msg.get("type")
+                    if mtype == "task_request":
+                        req = TaskRequest(
+                            task_id=str(msg.get("task_id") or uuid.uuid4().hex[:8]),
+                            action=str(msg.get("action") or "python.exec"),
+                            arguments=dict(msg.get("arguments") or {}),
+                        )
+                        if req.action == "hardware.snapshot":
+                            res_obj = collect_hardware_snapshot(ws_dir)
+                            res_payload = {
+                                "type": "task_response",
+                                "node_id": node_id,
+                                "task_id": req.task_id,
+                                "action": req.action,
+                                "step_id": "hw_snap",
+                                "status": "accepted",
+                                "stdout": json.dumps(res_obj),
+                                "stderr": "",
+                            }
+                        elif req.action == "hardware.control":
+                            ctrl_res = execute_hardware_control(
+                                str(req.arguments.get("command", "")),
+                                dict(req.arguments.get("params") or {}),
+                                ws_dir,
+                            )
+                            res_payload = {
+                                "type": "task_response",
+                                "node_id": node_id,
+                                "task_id": req.task_id,
+                                "action": req.action,
+                                "step_id": "hw_ctrl",
+                                "status": "accepted" if ctrl_res.get("ok") else "rejected",
+                                "stdout": json.dumps(ctrl_res),
+                                "stderr": str(ctrl_res.get("error") or ""),
+                            }
+                        else:
+                            t_res = executor.execute(req)
+                            res_payload = {
+                                "type": "task_response",
+                                "node_id": node_id,
+                                "task_id": req.task_id,
+                                "action": req.action,
+                                "step_id": str(req.arguments.get("step_id") or ""),
+                                "status": t_res.status,
+                                "stdout": t_res.stdout,
+                                "stderr": t_res.stderr,
+                            }
+                        await ws.send(json.dumps(res_payload))
+        except KeyboardInterrupt:
+            break
+        except Exception as exc:
+            print(f"{RED}[RECONNECT]{RESET} Relay connection dropped ({exc}); retrying in 4s...")
+            await asyncio.sleep(4)
+
+
+def join_with_code(code: str, relay_http_url: str, auto_consent: bool = False) -> int:
+    base = relay_http_url.rstrip("/")
+    print_keevgo_banner(relay_url=base, mode="GLOBAL VPS COMMAND MODE")
+
+    print_step(1, 5, "Resolving Join Code", code)
+    try:
+        token_info = _fetch_json(f"{base}/api/join-codes/{code}")
+    except Exception as exc:
+        print_step(1, 5, "Join Code Resolution Failed", str(exc), status="ERR")
+        return 1
+
+    channel_id = str(token_info["channel_id"])
+    channel_secret = str(token_info.get("channel_secret") or "")
+    owner_uid = str(token_info.get("owner_user_id") or "")
+    print_step(1, 5, "Join Code Verified", f"Channel {channel_id}", status="OK")
+
+    print_step(2, 5, "Requesting Administrator Consent")
+    granted, permanent = request_admin_consent(auto_consent=auto_consent)
+    if not granted:
+        return 1
+
+    device_id = f"vps-{uuid.uuid5(uuid.NAMESPACE_DNS, platform.node() + os.getcwd()).hex[:10]}"
+    print_step(3, 5, "Writing Encrypted Node Bundle", "~/.keevgo/node_bundle.enc")
+    bundle_path = create_encrypted_bundle(
+        device_id=device_id,
+        channel_id=channel_id,
+        relay_url=base,
+        channel_secret=channel_secret,
+        owner_user_id=owner_uid,
+        permanent_access=permanent,
+    )
+    print_step(3, 5, "Encrypted Bundle Sealed", str(bundle_path), status="OK")
+
+    print_step(4, 5, "Probing Hardware & OS Compute Capabilities")
+    from worker.hardware_inspector import collect_hardware_snapshot
+    snap = collect_hardware_snapshot(str(default_bundle_dir() / "workspaces"))
+    gpu_names = ", ".join(g.get("name", "GPU") for g in (snap.get("gpus") or [])) or "CPU-Only"
+    print_step(
+        4,
+        5,
+        "Hardware Probe Complete",
+        f"{snap['cpu']['logical_cores']} cores · {snap['memory']['total_gb']} GB RAM · {gpu_names}",
+        status="OK",
+    )
+
+    try:
+        _fetch_json(
+            f"{base}/api/devices/register",
+            method="POST",
+            body={
+                "device_id": device_id,
+                "owner_user_id": owner_uid,
+                "hostname": platform.node(),
+                "os": platform.system(),
+                "arch": platform.machine(),
+                "gpu_summary": gpu_names,
+                "device_token_hash": hashlib.sha256(secrets.token_bytes(16)).hexdigest(),
+                "permanent_access": permanent,
+            },
+        )
+    except Exception:
+        pass
+
+    ws_base = base.replace("https://", "wss://").replace("http://", "ws://")
+    print_step(5, 5, "Establishing Outbound Global Relay Tunnel", ws_base, status="OK")
+    asyncio.run(
+        _run_worker_loop(
+            ws_base,
+            {
+                "device_id": device_id,
+                "channel_id": channel_id,
+                "permanent_access": permanent,
+            },
+        )
+    )
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="keevgo", description="KeevGO Global Command-Mode Node CLI")
+    sub = parser.add_subparsers(dest="cmd")
+
+    p_join = sub.add_parser("join", help="Join a KeevGO Global Compute Grid with a short code")
+    p_join.add_argument("code", help="Short Join Code (e.g. KV-8492)")
+    p_join.add_argument("--relay", default=os.getenv("KEEVGO_RELAY_URL", "http://127.0.0.1:8080"))
+    p_join.add_argument("--consent", action="store_true", help="Explicitly confirm administrator consent non-interactively")
+
+    args = parser.parse_args()
+    if args.cmd == "join":
+        return join_with_code(args.code, args.relay, auto_consent=args.consent)
+    parser.print_help()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

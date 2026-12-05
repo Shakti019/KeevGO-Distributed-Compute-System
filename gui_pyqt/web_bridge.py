@@ -4,8 +4,9 @@ import threading
 import time
 from typing import Any, Callable, Dict, Optional
 
-from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal, pyqtSlot
 
+from database.user_control import UserControlManager
 from models.agent_loop import SwarmAgentLoop
 from models.catalog import ModelCatalog
 from models.downloader import ModelDownloadWorker
@@ -20,6 +21,11 @@ class WebBridgeAdapter(QObject):
     task_json_received = pyqtSignal(str)
     agent_event_json = pyqtSignal(str)
     model_download_json = pyqtSignal(str)
+    hardware_snapshot_json = pyqtSignal(str)
+    hardware_control_json = pyqtSignal(str)
+    auth_state_json = pyqtSignal(str)
+    open_auth_dialog = pyqtSignal(str)
+    auth_completed = pyqtSignal()
 
     def __init__(
         self,
@@ -48,6 +54,19 @@ class WebBridgeAdapter(QObject):
         self._skills = SkillsManager()
         self._active_loop: Optional[SwarmAgentLoop] = None
         self._download_worker: Optional[ModelDownloadWorker] = None
+        self._last_state_json: str = ""
+        self._hw_snap_tasks: set[str] = set()
+        self._hw_ctrl_tasks: set[str] = set()
+        self._hw_deployed_nodes: set[str] = set()
+        self._prev_online_ids: set[str] = set()
+        self.user_controls = UserControlManager()
+        self._last_auth_json: str = ""
+        self._sync_inflight: bool = False
+
+        self._controls_timer = QTimer(self)
+        self._controls_timer.setInterval(10000)
+        self._controls_timer.timeout.connect(self._poll_user_controls_async)
+        self._controls_timer.start()
 
         self.bridge.state_updated.connect(self._handle_state_updated)
         self.bridge.log_emitted.connect(self._handle_log_emitted)
@@ -57,7 +76,20 @@ class WebBridgeAdapter(QObject):
         merged = dict(state)
         merged["theme"] = self._last_state.get("theme", "light")
         self._last_state = merged
-        self.state_json_changed.emit(json.dumps(merged))
+        online_ids = {
+            str(n.get("id"))
+            for n in merged.get("active_nodes", [])
+            if isinstance(n, dict) and n.get("id")
+        }
+        dropped = self._prev_online_ids - online_ids
+        for nid in dropped:
+            self._hw_deployed_nodes.discard(nid)
+        self._prev_online_ids = online_ids
+        encoded = json.dumps(merged, sort_keys=True)
+        if encoded == self._last_state_json:
+            return
+        self._last_state_json = encoded
+        self.state_json_changed.emit(encoded)
 
     def _handle_log_emitted(self, level: str, message: str):
         payload = {
@@ -69,9 +101,133 @@ class WebBridgeAdapter(QObject):
         self.log_json_emitted.emit(json.dumps(payload))
 
     def _handle_task_received(self, resp: Dict[str, Any]):
+        tid = str(resp.get("task_id") or "")
+        step_id = str(resp.get("step_id") or "")
+        action = str(resp.get("action") or "")
+        if tid in self._hw_snap_tasks or step_id == "hw_snap" or action == "hardware.snapshot":
+            self._hw_snap_tasks.discard(tid)
+            raw_out = str(resp.get("stdout") or "").strip()
+            data: Dict[str, Any] = {}
+            for line in reversed(raw_out.splitlines()):
+                s = line.strip()
+                if s.startswith("{") and s.endswith("}"):
+                    try:
+                        parsed = json.loads(s)
+                        if isinstance(parsed, dict):
+                            data = parsed
+                            break
+                    except Exception:
+                        continue
+            nid = str(resp.get("node_id") or "")
+            if isinstance(data, dict) and data.get("cpu"):
+                data["node_id"] = nid
+                self.hardware_snapshot_json.emit(json.dumps(data))
+            else:
+                err = str(resp.get("stderr") or raw_out or "Worker returned empty hardware telemetry")
+                if "No module named" in err or "ImportError" in err:
+                    self._hw_deployed_nodes.discard(nid)
+                self.hardware_snapshot_json.emit(json.dumps({
+                    "node_id": nid,
+                    "error": err[:500],
+                }))
+            return
+        if tid in self._hw_ctrl_tasks or step_id == "hw_ctrl" or action == "hardware.control":
+            self._hw_ctrl_tasks.discard(tid)
+            raw_out = str(resp.get("stdout") or "").strip()
+            data = {}
+            for line in reversed(raw_out.splitlines()):
+                s = line.strip()
+                if s.startswith("{") and s.endswith("}"):
+                    try:
+                        parsed = json.loads(s)
+                        if isinstance(parsed, dict):
+                            data = parsed
+                            break
+                    except Exception:
+                        continue
+            nid = str(resp.get("node_id") or "")
+            if not data:
+                data = {"ok": False, "error": resp.get("stderr") or "Control failed"}
+            if "No module named" in str(data.get("error") or ""):
+                self._hw_deployed_nodes.discard(nid)
+            data["node_id"] = nid
+            self.hardware_control_json.emit(json.dumps(data))
+            return
         if self._active_loop is not None:
             self._active_loop.on_task_response(resp)
         self.task_json_received.emit(json.dumps(resp))
+
+    def _emit_auth_state(self, force: bool = False):
+        encoded = json.dumps(self.user_controls.get_auth_state(), sort_keys=True)
+        if not force and encoded == self._last_auth_json:
+            return
+        self._last_auth_json = encoded
+        self.auth_state_json.emit(encoded)
+
+    def _poll_user_controls_async(self):
+        if self._sync_inflight or not self.user_controls.auth.load_session():
+            return
+        self._sync_inflight = True
+
+        def _worker():
+            try:
+                self.user_controls.sync(force=True)
+                self._emit_auth_state(force=False)
+            except Exception:
+                pass
+            finally:
+                self._sync_inflight = False
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _require_feature(self, feature_key: str) -> bool:
+        active_cnt = len(self._last_state.get("active_nodes", []))
+        allowed, reason = self.user_controls.check_permission(feature_key, active_devices=active_cnt)
+        if not allowed:
+            self._handle_log_emitted("ERROR", reason)
+            self._emit_auth_state(force=True)
+            return False
+        return True
+
+    @pyqtSlot(result=str)
+    def get_auth_state(self) -> str:
+        encoded = json.dumps(self.user_controls.get_auth_state(), sort_keys=True)
+        self._last_auth_json = encoded
+        return encoded
+
+    @pyqtSlot()
+    def start_google_login(self):
+        def _done(ok: bool, info: Dict[str, Any]):
+            if ok:
+                self.user_controls.sync(force=True)
+                self._handle_log_emitted("SUCCESS", f"Signed in as {info.get('email', 'Google User')} (7-day TTL)")
+            else:
+                self._handle_log_emitted("ERROR", str(info.get("error") or "Google sign-in failed"))
+            self.auth_completed.emit()
+            self._emit_auth_state(force=True)
+
+        self.user_controls.auth.start_google_login(on_complete=_done)
+
+    def report_auth_error(self, message: str):
+        self.user_controls.auth.cancel_login(reason=message)
+        self._handle_log_emitted("ERROR", message)
+        self._emit_auth_state(force=True)
+
+    def cancel_google_login(self):
+        self.user_controls.auth.cancel_login("Google sign-in window was closed.")
+        self._emit_auth_state(force=True)
+
+    @pyqtSlot()
+    def sign_out(self):
+        self.user_controls.auth.clear_session()
+        self.user_controls.auth.last_error = ""
+        self._emit_auth_state(force=True)
+        self._handle_log_emitted("INFO", "Signed out of KeevGO session.")
+
+    @pyqtSlot()
+    def sync_user_controls(self):
+        self.user_controls.sync(force=True)
+        self._emit_auth_state(force=True)
 
     @pyqtSlot(result=str)
     def get_initial_state(self) -> str:
@@ -79,6 +235,8 @@ class WebBridgeAdapter(QObject):
 
     @pyqtSlot(str, int, str)
     def start_server(self, host: str, port: int, mode: str):
+        if not self._require_feature("allow_gateway"):
+            return
         self.bridge.start_server(host, port, mode)
 
     @pyqtSlot()
@@ -87,7 +245,41 @@ class WebBridgeAdapter(QObject):
 
     @pyqtSlot(str, result=str)
     def create_channel(self, endpoint: str) -> str:
+        if not self._require_feature("allow_add_device"):
+            return ""
         return self.bridge.create_channel(endpoint) or ""
+
+    @pyqtSlot(str, result=str)
+    def create_global_join_code(self, relay_url: str) -> str:
+        if not self._require_feature("allow_add_device"):
+            return ""
+        import secrets
+        base = (relay_url or os.getenv("KEEVGO_RELAY_URL") or "http://127.0.0.1:8080").strip().rstrip("/")
+        channel_id = str(self._last_state.get("channel_id") or "SWARM-GLOBAL")
+        if channel_id == "Ready":
+            channel_id = f"SWARM-{secrets.token_hex(4).upper()}"
+        code = f"KV-{secrets.token_hex(2).upper()}"
+        secret = secrets.token_hex(16)
+        sess = self.user_controls.auth.load_session() or {}
+        owner_uid = str(sess.get("user_id") or "") or None
+        try:
+            self.user_controls.gateway.create_join_token(
+                code=code,
+                owner_user_id=owner_uid,
+                channel_id=channel_id,
+                relay_url=base,
+                channel_secret=secret,
+            )
+        except Exception:
+            pass
+        return json.dumps({
+            "code": code,
+            "channel_id": channel_id,
+            "relay_url": base,
+            "linux_cmd": f"curl -sL {base}/join/{code} | python3 -",
+            "windows_cmd": f"irm {base}/ps/{code} | iex",
+            "cli_cmd": f"python -m vps.node_runner join {code} --relay {base}",
+        })
 
     @pyqtSlot(str, result=bool)
     def copy_to_clipboard(self, text: str) -> bool:
@@ -103,6 +295,8 @@ class WebBridgeAdapter(QObject):
 
     @pyqtSlot(str)
     def approve_node(self, request_id: str):
+        if not self._require_feature("approve_node"):
+            return
         self.bridge.approve_node(request_id)
 
     @pyqtSlot(str)
@@ -126,6 +320,8 @@ class WebBridgeAdapter(QObject):
 
     @pyqtSlot(str)
     def deploy_ai_browser(self, target: str):
+        if not self._require_feature("allow_ai_browser"):
+            return
         try:
             self.bridge.deploy_ai_browser(target)
         except Exception as exc:
@@ -133,6 +329,8 @@ class WebBridgeAdapter(QObject):
 
     @pyqtSlot(str, str)
     def open_terminal(self, node_id: str, addr: str):
+        if not self._require_feature("allow_terminal"):
+            return
         try:
             if callable(self._on_open_terminal):
                 self._on_open_terminal(node_id, addr)
@@ -141,11 +339,90 @@ class WebBridgeAdapter(QObject):
 
     @pyqtSlot(str, str)
     def open_screen_mirror(self, node_id: str, addr: str):
+        if not self._require_feature("allow_screen_mirror"):
+            return
         try:
             if callable(self._on_open_screen):
                 self._on_open_screen(node_id, addr)
         except Exception as exc:
             self._handle_log_emitted("ERROR", f"open_screen_mirror failed: {exc}")
+
+    def _ensure_hw_inspector_deployed(self, node_id: str):
+        if node_id in self._hw_deployed_nodes:
+            return
+        self._hw_deployed_nodes.add(node_id)
+        try:
+            from worker.app_deployer import AppDeployer
+            deployer = AppDeployer()
+            worker_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "worker"))
+            for fname in ("hardware_inspector.py", "compute_guard.py"):
+                src_path = os.path.join(worker_dir, fname)
+                if os.path.isfile(src_path):
+                    for ch in deployer.build_deploy_chunks("device_agent", fname, src_path):
+                        self.bridge.send_task(node_id, "app.deploy_chunk", ch)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _hw_sys_path_preamble() -> str:
+        return (
+            "import os, sys\n"
+            "_cwd = os.getcwd()\n"
+            "_cands = [\n"
+            "    os.path.join(_cwd, '.shac_apps', 'device_agent'),\n"
+            "    os.path.join(os.path.dirname(_cwd), '.shac_apps', 'device_agent'),\n"
+            "    os.path.join(os.path.dirname(os.path.dirname(_cwd)), '.shac_apps', 'device_agent'),\n"
+            "    os.path.join(os.path.expanduser('~'), '.shac_apps', 'device_agent'),\n"
+            "    _cwd,\n"
+            "    os.path.dirname(_cwd),\n"
+            "    os.path.dirname(os.path.dirname(_cwd)),\n"
+            "]\n"
+            "for _p in _cands:\n"
+            "    if os.path.isdir(_p) and _p not in sys.path:\n"
+            "        sys.path.insert(0, _p)\n"
+        )
+
+    @pyqtSlot(str)
+    def request_hardware_snapshot(self, node_id: str):
+        if not self._require_feature("allow_hardware_inspector"):
+            return
+        self._ensure_hw_inspector_deployed(node_id)
+        code = (
+            "import json\n"
+            + self._hw_sys_path_preamble()
+            + "try:\n"
+            "    from hardware_inspector import collect_hardware_snapshot\n"
+            "except Exception:\n"
+            "    from worker.hardware_inspector import collect_hardware_snapshot\n"
+            "print(json.dumps(collect_hardware_snapshot(os.environ.get('SHAC_WORKSPACE', _cwd))))\n"
+        )
+        tid = self.bridge.send_task(node_id, "python.exec", {"code": code, "step_id": "hw_snap"})
+        if tid:
+            self._hw_snap_tasks.add(tid)
+
+    @pyqtSlot(str, str, str)
+    def send_hardware_control(self, node_id: str, command: str, params_json: str):
+        if not self._require_feature("allow_hardware_control"):
+            return
+        self.user_controls.record_usage(is_agent_run=False)
+        self._ensure_hw_inspector_deployed(node_id)
+        try:
+            params = json.loads(params_json) if params_json else {}
+        except Exception:
+            params = {}
+        code = (
+            "import json\n"
+            + self._hw_sys_path_preamble()
+            + "try:\n"
+            "    from hardware_inspector import execute_hardware_control\n"
+            "except Exception:\n"
+            "    from worker.hardware_inspector import execute_hardware_control\n"
+            f"res = execute_hardware_control({json.dumps(command)}, {json.dumps(params)}, os.environ.get('SHAC_WORKSPACE', _cwd))\n"
+            "print(json.dumps(res))\n"
+        )
+        tid = self.bridge.send_task(node_id, "python.exec", {"code": code, "step_id": "hw_ctrl"})
+        if tid:
+            self._hw_ctrl_tasks.add(tid)
 
     @pyqtSlot(str)
     def set_theme(self, theme: str):
@@ -163,6 +440,14 @@ class WebBridgeAdapter(QObject):
         mode: str,
         api_config_json: str,
     ):
+        if not self._require_feature("allow_agent_studio"):
+            self.agent_event_json.emit(json.dumps({
+                "event": "loop_finished",
+                "success": False,
+                "summary": "Blocked by account policy or daily Agent Studio quota.",
+            }))
+            return
+        self.user_controls.record_usage(is_agent_run=True)
         if self._active_loop is not None:
             self._active_loop.cancel()
 
@@ -199,6 +484,8 @@ class WebBridgeAdapter(QObject):
 
     @pyqtSlot(str)
     def download_model(self, model_id: str):
+        if not self._require_feature("allow_model_download"):
+            return
         if self._download_worker is not None and self._download_worker.isRunning():
             return
         target_model = None

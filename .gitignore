@@ -21,16 +21,20 @@ models/weights/
 fine_tune_jobs/
 
 # Environment & credentials
+.env
+.env.*
 .venv/
 venv/
 ENV/
 token.txt
 .shac-master-token
 .shac-channels.json
+.shac-user-session.json
 
 # Runtime workspaces, deployed worker apps, logs & temp files
 .shac_workspaces/
 .shac_apps/
+.shac_oauth_profile/
 *.log
 shac.log
 scratch/

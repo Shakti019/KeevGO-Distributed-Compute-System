@@ -20,7 +20,7 @@ class NodeTerminalWindow(QDialog):
         self.bridge = bridge
         self.mirror_window = None
 
-        self.setWindowTitle(f"Dedicated CLI // Node {node_id} ({address})")
+        self.setWindowTitle(f"KeevGO Terminal · {node_id} ({address})")
         icon_path = os.path.abspath(
             os.path.join(os.path.dirname(__file__), "..", "..", "assets", "icon.ico")
         )
@@ -28,72 +28,27 @@ class NodeTerminalWindow(QDialog):
             self.setWindowIcon(QIcon(icon_path))
         self.resize(900, 560)
         self.setMinimumSize(680, 420)
-        
-        # Dark Cyber Styling
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #090D16;
-                color: #00FF9D;
-            }
-            QLabel {
-                color: #00F0FF;
-                font-family: 'Cascadia Code', Consolas;
-                font-weight: bold;
-            }
-            QPlainTextEdit {
-                background-color: #050810;
-                color: #00FF9D;
-                border: 1px solid #1E293B;
-                border-radius: 6px;
-                font-family: 'Cascadia Code', Consolas;
-                font-size: 13px;
-                padding: 10px;
-            }
-            QLineEdit {
-                background-color: #0F172A;
-                color: #FFFFFF;
-                border: 1px solid #00F0FF;
-                border-radius: 6px;
-                font-family: 'Cascadia Code', Consolas;
-                font-size: 13px;
-                padding: 8px 12px;
-            }
-            QLineEdit:focus {
-                border: 2px solid #00FF9D;
-            }
-            QPushButton {
-                background-color: #00F0FF;
-                color: #090D16;
-                border: none;
-                border-radius: 6px;
-                font-weight: bold;
-                padding: 8px 16px;
-                font-family: 'Cascadia Code', Consolas;
-            }
-            QPushButton:hover {
-                background-color: #00FF9D;
-            }
-            QPushButton:pressed {
-                background-color: #00C875;
-            }
-        """)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(12)
 
         # Header Info Bar
         header = QHBoxLayout()
-        header.addWidget(QLabel(f"[NODE DEDICATED CLI] {node_id} @ {address}"))
+        self.lbl_header = QLabel(f"Node Terminal · {node_id} ({address})")
+        self.lbl_header.setObjectName("termHeader")
+        header.addWidget(self.lbl_header)
         header.addStretch()
-        
-        self.btn_screen_mirror = QPushButton("SCREEN MIRROR")
-        self.btn_screen_mirror.setStyleSheet("background-color: #0EA5E9; color: #FFFFFF;")
+
+        self.btn_screen_mirror = QPushButton("Screen Mirror")
+        self.btn_screen_mirror.setObjectName("btnSecondary")
+        self.btn_screen_mirror.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_screen_mirror.clicked.connect(self._open_mirror_window)
         header.addWidget(self.btn_screen_mirror)
 
-        self.btn_script_editor = QPushButton("PASTE & RUN SCRIPT / CODE")
-        self.btn_script_editor.setStyleSheet("background-color: #10B981; color: #FFFFFF;")
+        self.btn_script_editor = QPushButton("Run Script / Code")
+        self.btn_script_editor.setObjectName("btnSecondary")
+        self.btn_script_editor.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_script_editor.clicked.connect(self._open_script_editor_dialog)
         header.addWidget(self.btn_script_editor)
 
@@ -103,11 +58,9 @@ class NodeTerminalWindow(QDialog):
         self.terminal_output = QPlainTextEdit()
         self.terminal_output.setReadOnly(True)
         self.terminal_output.appendPlainText(
-            f"--- SHAC DEDICATED SWARM TERMINAL ---\n"
-            f"Target Node: {node_id}\n"
-            f"Address:     {address}\n"
-            f"Commands:    system.info, file.list, shell <cmd>, git.clone <url>, browser.search <q>, python <code>, help\n"
-            f"---------------------------------------------------\n"
+            f"KeevGO Remote Terminal — {node_id} ({address})\n"
+            f"Commands: system.info, file.list, shell <cmd>, git.clone <url>, browser.search <q>, python <code>, help\n"
+            f"--------------------------------------------------------------------------------\n"
         )
         layout.addWidget(self.terminal_output)
 
@@ -115,7 +68,8 @@ class NodeTerminalWindow(QDialog):
         prompt_row = QHBoxLayout()
         prompt_row.setSpacing(8)
 
-        self.prompt_label = QLabel(f"master@{node_id.lower()}:~$ ")
+        self.prompt_label = QLabel(f"master@{node_id.lower()}:~$")
+        self.prompt_label.setObjectName("promptBadge")
         prompt_row.addWidget(self.prompt_label)
 
         self.cmd_input = QLineEdit()
@@ -132,6 +86,54 @@ class NodeTerminalWindow(QDialog):
         # Connect Bridge Task Response Signal
         if self.bridge:
             self.bridge.task_response_received.connect(self.on_task_response)
+
+        self.apply_theme(True)
+
+    def apply_theme(self, is_dark: bool = True):
+        bg = "#09090B" if is_dark else "#FFFFFF"
+        surface = "#111113" if is_dark else "#F4F4F5"
+        border = "#27272A" if is_dark else "#E4E4E7"
+        fg = "#F4F4F5" if is_dark else "#18181B"
+        muted = "#A1A1AA" if is_dark else "#52525B"
+        btn_sec_bg = "#18181B" if is_dark else "#FFFFFF"
+        btn_sec_hover = "#27272A" if is_dark else "#F4F4F5"
+        self.setStyleSheet(f"""
+            QDialog {{ background-color: {bg}; color: {fg}; }}
+            QLabel#termHeader {{ color: {fg}; font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif; font-size: 13px; font-weight: 700; }}
+            QLabel#promptBadge {{ color: #3B82F6; font-family: 'Cascadia Code', Consolas, monospace; font-size: 12px; font-weight: 600; }}
+            QPlainTextEdit {{
+                background-color: {surface}; color: {fg};
+                border: 1px solid {border}; border-radius: 12px;
+                font-family: 'Cascadia Code', Consolas, monospace; font-size: 12px; padding: 12px;
+            }}
+            QLineEdit {{
+                background-color: {surface}; color: {fg};
+                border: 1px solid {border}; border-radius: 10px;
+                font-family: 'Cascadia Code', Consolas, monospace; font-size: 12px; padding: 8px 12px;
+            }}
+            QLineEdit:focus {{ border: 1px solid #2563EB; }}
+            QPushButton {{
+                background-color: #2563EB; color: #FFFFFF; border: none;
+                border-radius: 10px; font-weight: 600; padding: 8px 16px;
+                font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif; font-size: 12px;
+            }}
+            QPushButton:hover {{ background-color: #3B82F6; }}
+            QPushButton#btnSecondary {{
+                background-color: {btn_sec_bg}; color: {fg};
+                border: 1px solid {border}; border-radius: 10px; padding: 7px 14px;
+            }}
+            QPushButton#btnSecondary:hover {{ background-color: {btn_sec_hover}; }}
+        """)
+        if os.name == "nt":
+            try:
+                import ctypes
+                hwnd = int(self.winId())
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(ctypes.c_int(1 if is_dark else 0)), 4)
+                col = 0x09090B if is_dark else 0xFFFFFF
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(ctypes.c_int(col)), 4)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(ctypes.c_int(col)), 4)
+            except Exception:
+                pass
 
     def on_task_response(self, resp: dict):
         target_nid = resp.get("node_id", "")

@@ -589,6 +589,37 @@ class ParallelComputePipeline(BaseComputePipeline):
             stdout = json.dumps({"pid": pid})
             result = f"launched pid {pid}"
 
+        elif act == "hardware.snapshot":
+            from worker.hardware_inspector import collect_hardware_snapshot
+            snap = collect_hardware_snapshot(workspace_root=self.workspace_root)
+            snap["pools"] = {
+                "cpu_workers": self.cpu_workers,
+                "gpu_workers": self.gpu_workers,
+                "io_workers": self.io_workers,
+                "media_workers": self.media_workers,
+            }
+            stdout = json.dumps(snap)
+            result = "hardware snapshot collected"
+
+        elif act == "hardware.control":
+            from worker.hardware_inspector import execute_hardware_control
+            res = execute_hardware_control(
+                str(args.get("command", "")),
+                dict(args.get("params") or {}),
+                workspace_root=self.workspace_root,
+            )
+            stdout = json.dumps(res)
+            if not res.get("ok"):
+                return TaskResult(
+                    task_id=task.task_id,
+                    action=act,
+                    status="rejected",
+                    stdout=stdout,
+                    stderr=str(res.get("error", "control failed")),
+                    result="hardware control failed",
+                )
+            result = str(res.get("message", "hardware control executed"))
+
         return TaskResult(
             task_id=task.task_id,
             action=act,
