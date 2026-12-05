@@ -73,12 +73,13 @@ class WebBridgeAdapter(QObject):
 
         self._raw_bridge_state: Dict[str, Any] = dict(self._last_state)
         self._relay_state_dirty.connect(self._emit_merged_state)
-        self._relay_task_received.connect(lambda raw: self._handle_task_received(json.loads(raw)))
+        self._relay_task_received.connect(lambda raw: self.bridge.task_response_received.emit(json.loads(raw)))
         self.global_relay = MasterRelayClient(
             on_nodes_changed=lambda: self._relay_state_dirty.emit(),
             on_task_response=lambda resp: self._relay_task_received.emit(json.dumps(resp)),
             on_log=lambda lvl, msg: self._handle_log_emitted(lvl, msg),
         )
+        self.bridge._global_relay = self.global_relay
         self._maybe_start_global_relay()
 
         self.bridge.state_updated.connect(self._handle_state_updated)

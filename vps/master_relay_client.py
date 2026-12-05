@@ -107,8 +107,8 @@ class MasterRelayClient:
         self._on_nodes_changed()
         return True
 
-    def send_task(self, node_id: str, action: str, args: Dict[str, Any]) -> str:
-        tid = f"g-{uuid.uuid4().hex[:8]}"
+    def send_task(self, node_id: str, action: str, args: Dict[str, Any], task_id: Optional[str] = None) -> str:
+        tid = task_id or f"g-{uuid.uuid4().hex[:8]}"
         self._send_json({
             "type": "task_request",
             "node_id": node_id,

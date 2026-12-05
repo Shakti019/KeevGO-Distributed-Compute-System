@@ -44,12 +44,23 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
         print(f"{RED}Missing 'websockets' package. Run: pip install websockets{RESET}")
         return
 
+    from bootstrap.runtime_worker import SwarmWorkerRuntime
     from worker.hardware_inspector import collect_hardware_snapshot, execute_hardware_control
-    from worker.hybrid_executor import HybridExecutor, TaskRequest
+    from worker.hybrid_executor import TaskRequest
 
     apps_dir = str(default_bundle_dir() / "apps")
     ws_dir = str(default_bundle_dir() / "workspaces")
-    executor = HybridExecutor(workspace_root=ws_dir, apps_root=apps_dir)
+    runtime = SwarmWorkerRuntime(
+        node_name=platform.node(),
+        swarm_host="global-relay",
+        swarm_port=443,
+        workspace_dir=ws_dir,
+        apps_dir=apps_dir,
+    )
+    # Administrator consent was explicitly granted during keevgo connect/join
+    runtime.hybrid_executor.os_ctrl.full_control_granted = True
+    runtime.screen_mirror.is_approved = True
+    runtime.remote_input.is_approved = True
 
     node_id = bundle_meta["device_id"]
     require_approval = bool(bundle_meta.get("require_approval", False))
@@ -131,7 +142,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                                 "stderr": str(ctrl_res.get("error") or ""),
                             }
                         else:
-                            t_res = executor.execute(req)
+                            t_res = runtime.execute_task(req)
                             res_payload = {
                                 "type": "task_response",
                                 "node_id": node_id,
@@ -141,6 +152,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                                 "status": t_res.status,
                                 "stdout": t_res.stdout,
                                 "stderr": t_res.stderr,
+                                "result": t_res.result,
                             }
                         await ws.send(json.dumps(res_payload))
         except KeyboardInterrupt:

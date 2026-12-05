@@ -149,6 +149,54 @@ def register_device(req: DeviceRegisterRequest) -> Dict[str, Any]:
     return {"ok": True, "device_id": req.device_id}
 
 
+@app.get("/connect/{username}", response_class=PlainTextResponse)
+def linux_connect_bootstrap(username: str, request: Request) -> str:
+    base = str(request.base_url).rstrip("/")
+    repo_url = "https://github.com/Shakti019/KeevGO-Distributed-Compute-System.git"
+    return f'''#!/usr/bin/env python3
+import os, subprocess, sys
+from pathlib import Path
+
+print("\\033[96m\\033[1m  KeevGO Global Auto-Setup & Connect (@{username})\\033[0m")
+root = Path.cwd()
+if not (root / "vps" / "node_runner.py").is_file():
+    if (root / "KeevGO-Distributed-Compute-System" / "vps").is_dir():
+        root = root / "KeevGO-Distributed-Compute-System"
+    else:
+        target = Path.home() / ".keevgo" / "runtime"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not (target / ".git").is_dir():
+            subprocess.check_call(["git", "clone", "--depth", "1", "{repo_url}", str(target)])
+        else:
+            subprocess.call(["git", "-C", str(target), "pull", "--ff-only"])
+        root = target
+
+os.chdir(str(root))
+subprocess.call([sys.executable, "-m", "pip", "install", "-q", "websockets", "psutil"])
+sys.exit(subprocess.call([sys.executable, "-m", "vps.node_runner", "connect", "--username", "{username}", "--relay", "{base}"]))
+'''
+
+
+@app.get("/ps-connect/{username}", response_class=PlainTextResponse)
+def windows_connect_bootstrap(username: str, request: Request) -> str:
+    base = str(request.base_url).rstrip("/")
+    repo_url = "https://github.com/Shakti019/KeevGO-Distributed-Compute-System.git"
+    return (
+        f'Write-Host "`n  KeevGO Global Auto-Setup & Connect (@{username})`n" -ForegroundColor Cyan\n'
+        f'$root = Get-Location\n'
+        f'if (Test-Path ".\\KeevGO-Distributed-Compute-System\\vps") {{ Set-Location ".\\KeevGO-Distributed-Compute-System" }}\n'
+        f'elseif (-not (Test-Path ".\\vps\\node_runner.py")) {{\n'
+        f'  $rt = Join-Path $env:USERPROFILE ".keevgo\\runtime"\n'
+        f'  if (-not (Test-Path (Join-Path $rt ".git"))) {{ git clone --depth 1 "{repo_url}" $rt }}\n'
+        f'  else {{ git -C $rt pull --ff-only }}\n'
+        f'  Set-Location $rt\n'
+        f'}}\n'
+        f'$py = if (Test-Path ".\\.venv\\Scripts\\python.exe") {{ ".\\.venv\\Scripts\\python.exe" }} else {{ "python" }}\n'
+        f'& $py -m pip install -q websockets psutil\n'
+        f'& $py -m vps.node_runner connect --username "{username}" --relay "{base}"\n'
+    )
+
+
 @app.get("/join/{code}", response_class=PlainTextResponse)
 def linux_bootstrap_script(code: str, request: Request) -> str:
     base = str(request.base_url).rstrip("/")

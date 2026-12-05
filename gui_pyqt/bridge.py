@@ -30,6 +30,7 @@ class SwarmBridge(QObject):
         self.admin_authenticated = False
         self.server_running = False
         self._deployed_tab_nodes = set()
+        self._global_relay = None
         self._state_sync_requested.connect(self.emit_state)
 
         self.poll_timer = QTimer()
@@ -178,12 +179,22 @@ class SwarmBridge(QObject):
             self.log_emitted.emit("WARNING", f"Rejected join request {request_id}")
 
     def send_task(self, target_node: str, action: str, params: dict, task_id: str | None = None):
+        import uuid
+        resolved_task_id = task_id or uuid.uuid4().hex
+        if self._global_relay is not None:
+            if target_node and self._global_relay.has_node(target_node):
+                return self._global_relay.send_task(target_node, action, params, task_id=resolved_task_id)
+            if not target_node or target_node.lower() in ("all", "all nodes", ""):
+                g_nodes = self._global_relay.get_active_nodes()
+                for gn in g_nodes:
+                    self._global_relay.send_task(gn["id"], action, params, task_id=resolved_task_id)
+                if g_nodes and (not self.server or not self.loop or not self.channel):
+                    return resolved_task_id
+
         if not self.server or not self.loop or not self.channel:
             self.log_emitted.emit("ERROR", "Cannot dispatch task: Server or active channel is offline.")
             return None
 
-        import uuid
-        resolved_task_id = task_id or uuid.uuid4().hex
         target = None if target_node.lower() in ("all", "all nodes", "") else target_node
         asyncio.run_coroutine_threadsafe(
             self.server.send_task_from_master(
