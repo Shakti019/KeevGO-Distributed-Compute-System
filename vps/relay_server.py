@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import secrets
 import time
 from typing import Any, Dict, Optional
@@ -21,6 +22,32 @@ _gw = SupabaseGateway()
 _LOCAL_TOKENS: Dict[str, Dict[str, Any]] = {}
 _MASTERS: Dict[str, set[WebSocket]] = {}
 _WORKERS: Dict[str, Dict[str, WebSocket]] = {}
+_STATE_FILE = Path(__file__).resolve().parent / "relay_state.json"
+_PENDING_REQUESTS: Dict[str, Dict[str, Dict[str, Any]]] = {}
+_APPROVED_NODES: Dict[str, Dict[str, Dict[str, Any]]] = {}
+
+
+def _load_relay_state() -> None:
+    if _STATE_FILE.is_file():
+        try:
+            data = json.loads(_STATE_FILE.read_text(encoding="utf-8"))
+            _PENDING_REQUESTS.update(data.get("pending") or {})
+            _APPROVED_NODES.update(data.get("approved") or {})
+        except Exception:
+            pass
+
+
+def _save_relay_state() -> None:
+    try:
+        _STATE_FILE.write_text(
+            json.dumps({"pending": _PENDING_REQUESTS, "approved": _APPROVED_NODES}, indent=2),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
+_load_relay_state()
 
 
 class JoinCodeCreateRequest(BaseModel):
@@ -235,12 +262,61 @@ def windows_bootstrap_script(code: str, request: Request) -> str:
 async def ws_master(websocket: WebSocket, channel_id: str) -> None:
     await websocket.accept()
     _MASTERS.setdefault(channel_id, set()).add(websocket)
+
+    # Replay cached pending requests & online approved workers immediately
+    for req_item in list(_PENDING_REQUESTS.get(channel_id, {}).values()):
+        try:
+            await websocket.send_text(json.dumps(req_item))
+        except Exception:
+            pass
+    for nid, w_ws in list(_WORKERS.get(channel_id, {}).items()):
+        meta = _APPROVED_NODES.get(channel_id, {}).get(nid)
+        if meta:
+            try:
+                await websocket.send_text(json.dumps({
+                    "type": "worker_hello",
+                    "node_id": nid,
+                    "name": meta.get("name", nid),
+                    "os": meta.get("os", "linux"),
+                    "capabilities": meta.get("capabilities") or {},
+                }))
+            except Exception:
+                pass
+
     try:
         while True:
             raw = await websocket.receive_text()
             msg = json.loads(raw)
+            mtype = msg.get("type")
             target_id = str(msg.get("node_id") or "")
             workers = _WORKERS.get(channel_id, {})
+
+            if mtype == "join_approved" and target_id:
+                pending_item = _PENDING_REQUESTS.get(channel_id, {}).pop(target_id, None) or {}
+                _APPROVED_NODES.setdefault(channel_id, {})[target_id] = {
+                    "node_id": target_id,
+                    "name": pending_item.get("name", target_id),
+                    "os": pending_item.get("os", "linux"),
+                    "capabilities": pending_item.get("capabilities") or {},
+                    "approved_at": int(time.time()),
+                }
+                _save_relay_state()
+                if target_id in workers:
+                    await workers[target_id].send_text(raw)
+                continue
+
+            if mtype == "join_rejected" and target_id:
+                _PENDING_REQUESTS.get(channel_id, {}).pop(target_id, None)
+                _APPROVED_NODES.get(channel_id, {}).pop(target_id, None)
+                _save_relay_state()
+                if target_id in workers:
+                    try:
+                        await workers[target_id].send_text(raw)
+                        await workers[target_id].close()
+                    except Exception:
+                        pass
+                continue
+
             if target_id and target_id in workers:
                 await workers[target_id].send_text(raw)
             else:
@@ -260,6 +336,48 @@ async def ws_worker(websocket: WebSocket, channel_id: str, node_id: str = "") ->
     try:
         while True:
             raw = await websocket.receive_text()
+            msg = json.loads(raw)
+            mtype = msg.get("type")
+
+            if mtype in ("worker_join_request", "worker_hello"):
+                is_approved = nid in _APPROVED_NODES.get(channel_id, {})
+                if is_approved:
+                    # Persistent approval cache: auto-approve & announce online immediately
+                    _APPROVED_NODES[channel_id][nid].update({
+                        "name": msg.get("name", nid),
+                        "os": msg.get("os", "linux"),
+                        "capabilities": msg.get("capabilities") or {},
+                    })
+                    _save_relay_state()
+                    await websocket.send_text(json.dumps({"type": "join_approved", "node_id": nid}))
+                    fwd = json.dumps({
+                        "type": "worker_hello",
+                        "node_id": nid,
+                        "name": msg.get("name", nid),
+                        "os": msg.get("os", "linux"),
+                        "capabilities": msg.get("capabilities") or {},
+                    })
+                else:
+                    # Cache in pending queue so Master can approve immediately OR later
+                    req_obj = {
+                        "type": "worker_join_request",
+                        "node_id": nid,
+                        "request_id": str(msg.get("request_id") or f"req-{nid}"),
+                        "name": msg.get("name", nid),
+                        "os": msg.get("os", "linux"),
+                        "capabilities": msg.get("capabilities") or {},
+                    }
+                    _PENDING_REQUESTS.setdefault(channel_id, {})[nid] = req_obj
+                    _save_relay_state()
+                    fwd = json.dumps(req_obj)
+
+                for m_ws in list(_MASTERS.get(channel_id, set())):
+                    try:
+                        await m_ws.send_text(fwd)
+                    except Exception:
+                        pass
+                continue
+
             for m_ws in list(_MASTERS.get(channel_id, set())):
                 try:
                     await m_ws.send_text(raw)

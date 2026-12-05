@@ -68,8 +68,12 @@ class MasterRelayClient:
             return node_id in self._active_nodes or node_id in self._pending_nodes
 
     def has_request(self, request_id: str) -> bool:
+        if not request_id:
+            return False
         with self._lock:
-            return request_id in self._pending_nodes
+            if request_id in self._pending_nodes:
+                return True
+            return any(v.get("node_id") == request_id for v in self._pending_nodes.values())
 
     def get_active_nodes(self) -> List[Dict[str, Any]]:
         with self._lock:
@@ -83,6 +87,11 @@ class MasterRelayClient:
         with self._lock:
             req = self._pending_nodes.pop(request_id, None)
             if not req:
+                for k, v in list(self._pending_nodes.items()):
+                    if v.get("node_id") == request_id:
+                        req = self._pending_nodes.pop(k)
+                        break
+            if not req:
                 return False
             nid = str(req["node_id"])
             self._active_nodes[nid] = {
@@ -91,7 +100,7 @@ class MasterRelayClient:
                 "addr": "global-relay",
                 "capabilities": req.get("capabilities") or {"os": req.get("os", "linux"), "gpu_count": 0},
             }
-        self._send_json({"type": "join_approved", "node_id": nid, "request_id": request_id})
+        self._send_json({"type": "join_approved", "node_id": nid, "request_id": str(req.get("id") or request_id)})
         self._on_log("SUCCESS", f"Approved global node '{req.get('name', nid)}' ({nid})")
         self._on_nodes_changed()
         return True
@@ -100,9 +109,14 @@ class MasterRelayClient:
         with self._lock:
             req = self._pending_nodes.pop(request_id, None)
             if not req:
+                for k, v in list(self._pending_nodes.items()):
+                    if v.get("node_id") == request_id:
+                        req = self._pending_nodes.pop(k)
+                        break
+            if not req:
                 return False
             nid = str(req["node_id"])
-        self._send_json({"type": "join_rejected", "node_id": nid, "request_id": request_id})
+        self._send_json({"type": "join_rejected", "node_id": nid, "request_id": str(req.get("id") or request_id)})
         self._on_log("INFO", f"Rejected global node '{req.get('name', nid)}'")
         self._on_nodes_changed()
         return True
@@ -157,7 +171,10 @@ class MasterRelayClient:
                         if mtype == "worker_join_request" and nid:
                             req_id = str(msg.get("request_id") or f"req-{nid}")
                             with self._lock:
+                                if nid in self._active_nodes:
+                                    continue
                                 self._pending_nodes[req_id] = {
+                                    "id": req_id,
                                     "request_id": req_id,
                                     "node_id": nid,
                                     "name": str(msg.get("name") or nid),

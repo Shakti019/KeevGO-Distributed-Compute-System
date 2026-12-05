@@ -268,7 +268,12 @@ def join_with_code(code: str, relay_http_url: str, auto_consent: bool = False) -
     return 0
 
 
-def connect_by_username(username: str, relay_http_url: str, auto_consent: bool = False) -> int:
+def connect_by_username(
+    username: str,
+    relay_http_url: str,
+    auto_consent: bool = False,
+    foreground: bool = False,
+) -> int:
     base = relay_http_url.rstrip("/")
     print_keevgo_banner(relay_url=base, mode=f"GATEWAY CONNECT (@{username})")
 
@@ -332,18 +337,87 @@ def connect_by_username(username: str, relay_http_url: str, auto_consent: bool =
         pass
 
     ws_base = base.replace("https://", "wss://").replace("http://", "ws://")
-    print_step(5, 5, "Connecting to Gateway Approval Queue", ws_base, status="OK")
-    asyncio.run(
-        _run_worker_loop(
-            ws_base,
-            {
-                "device_id": device_id,
-                "channel_id": channel_id,
-                "permanent_access": permanent,
-                "require_approval": True,
-            },
-        )
+    daemon_cfg = {
+        "device_id": device_id,
+        "channel_id": channel_id,
+        "relay_ws_url": ws_base,
+        "permanent_access": permanent,
+        "require_approval": True,
+    }
+    cfg_path = default_bundle_dir() / "daemon_config.json"
+    cfg_path.write_text(json.dumps(daemon_cfg, indent=2), encoding="utf-8")
+
+    if foreground:
+        print_step(5, 5, "Connecting to Gateway Approval Queue", ws_base, status="OK")
+        asyncio.run(_run_worker_loop(ws_base, daemon_cfg))
+        return 0
+
+    pid = _spawn_background_daemon(permanent=permanent)
+    print_step(
+        5,
+        5,
+        "Queued for Gateway Approval (Persistent Background Daemon)",
+        f"PID {pid} · You can approve anytime in KeevGO Desktop!",
+        status="OK",
     )
+    return 0
+
+
+def _spawn_background_daemon(permanent: bool = True) -> int:
+    import subprocess
+    if getattr(sys, "frozen", False):
+        install_exe = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "KeevGO" / "keevgo.exe"
+        exe = str(install_exe if install_exe.is_file() else Path(sys.executable).resolve())
+        cmd = [exe, "daemon"]
+    else:
+        cmd = [sys.executable, "-m", "vps.node_runner", "daemon"]
+
+    log_path = default_bundle_dir() / "daemon.log"
+    log_fh = open(log_path, "a", encoding="utf-8")
+    if os.name == "nt":
+        DETACHED_PROCESS = 0x00000008
+        CREATE_NEW_PROCESS_GROUP = 0x00000200
+        CREATE_NO_WINDOW = 0x08000000
+        proc = subprocess.Popen(
+            cmd,
+            stdout=log_fh,
+            stderr=log_fh,
+            stdin=subprocess.DEVNULL,
+            creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW,
+            close_fds=True,
+        )
+        if permanent and getattr(sys, "frozen", False):
+            try:
+                subprocess.run(
+                    [
+                        "schtasks", "/Create", "/TN", "KeevGODaemon",
+                        "/TR", f'"{cmd[0]}" daemon',
+                        "/SC", "ONLOGON", "/F",
+                    ],
+                    capture_output=True,
+                    creationflags=CREATE_NO_WINDOW,
+                )
+            except Exception:
+                pass
+        return proc.pid
+    proc = subprocess.Popen(
+        cmd,
+        stdout=log_fh,
+        stderr=log_fh,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+        close_fds=True,
+    )
+    return proc.pid
+
+
+def run_daemon() -> int:
+    cfg_path = default_bundle_dir() / "daemon_config.json"
+    if not cfg_path.is_file():
+        print(f"{RED}No daemon_config.json found. Run 'keevgo connect --username <user>' first.{RESET}")
+        return 1
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    asyncio.run(_run_worker_loop(cfg["relay_ws_url"], cfg))
     return 0
 
 
@@ -356,17 +430,27 @@ def main() -> int:
     p_conn.add_argument("--username", required=True, help="KeevGO username or Google email")
     p_conn.add_argument("--relay", default=os.getenv("KEEVGO_RELAY_URL", DEFAULT_RELAY_URL))
     p_conn.add_argument("--consent", action="store_true", help="Explicitly confirm administrator consent")
+    p_conn.add_argument("--foreground", action="store_true", help="Stay attached in foreground instead of daemonizing")
 
     p_join = sub.add_parser("join", help="Join a KeevGO Global Compute Grid with a short code")
     p_join.add_argument("code", help="Short Join Code (e.g. KV-8492)")
     p_join.add_argument("--relay", default=os.getenv("KEEVGO_RELAY_URL", DEFAULT_RELAY_URL))
     p_join.add_argument("--consent", action="store_true", help="Explicitly confirm administrator consent non-interactively")
 
+    sub.add_parser("daemon", help="Run persistent background KeevGO node daemon")
+
     args = parser.parse_args()
     if args.cmd == "connect":
-        return connect_by_username(args.username, args.relay, auto_consent=args.consent)
+        return connect_by_username(
+            args.username,
+            args.relay,
+            auto_consent=args.consent,
+            foreground=args.foreground,
+        )
     if args.cmd == "join":
         return join_with_code(args.code, args.relay, auto_consent=args.consent)
+    if args.cmd == "daemon":
+        return run_daemon()
     parser.print_help()
     return 0
 
