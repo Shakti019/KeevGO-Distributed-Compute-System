@@ -89,8 +89,6 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
     # Administrator consent was explicitly granted during keevgo connect/join
     Path(runtime.control_state_file).parent.mkdir(parents=True, exist_ok=True)
     Path(runtime.control_state_file).write_text(json.dumps({"full_control": True}), encoding="utf-8")
-    runtime.screen_mirror.is_approved = True
-    runtime.remote_input.is_approved = True
 
     node_id = bundle_meta["device_id"]
     require_approval = bool(bundle_meta.get("require_approval", False))
