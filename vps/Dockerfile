@@ -2,7 +2,7 @@ FROM python:3.11-slim
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir fastapi uvicorn[standard] websockets psycopg2-binary python-dotenv pydantic
+RUN pip install --no-cache-dir fastapi uvicorn[standard] websockets psycopg2-binary python-dotenv pydantic requests
 
 COPY database/ ./database/
 COPY vps/ ./vps/

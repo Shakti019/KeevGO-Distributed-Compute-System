@@ -64,7 +64,7 @@ export function FleetView({
   const [menuNodeId, setMenuNodeId] = useState<string | null>(null);
   const [inviteCmd, setInviteCmd] = useState<string | null>(null);
   const [cmdModeTab, setCmdModeTab] = useState<"cli" | "linux" | "windows" | "lan">("cli");
-  const [relayUrl, setRelayUrl] = useState("http://127.0.0.1:8080");
+  const [relayUrl, setRelayUrl] = useState("http://187.55.162.65");
   const [globalJoin, setGlobalJoin] = useState<{
     code: string;
     linux_cmd: string;

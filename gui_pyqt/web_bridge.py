@@ -254,7 +254,7 @@ class WebBridgeAdapter(QObject):
         if not self._require_feature("allow_add_device"):
             return ""
         import secrets
-        base = (relay_url or os.getenv("KEEVGO_RELAY_URL") or "http://127.0.0.1:8080").strip().rstrip("/")
+        base = (relay_url or os.getenv("KEEVGO_RELAY_URL") or "http://187.55.162.65").strip().rstrip("/")
         channel_id = str(self._last_state.get("channel_id") or "SWARM-GLOBAL")
         if channel_id == "Ready":
             channel_id = f"SWARM-{secrets.token_hex(4).upper()}"
