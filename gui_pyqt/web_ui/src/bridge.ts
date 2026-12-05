@@ -292,8 +292,10 @@ class KeevGOClientBridge {
 
   createGlobalJoinCode(relayUrl = ""): Promise<{
     code: string;
+    username?: string;
     channel_id: string;
     relay_url: string;
+    connect_cmd?: string;
     linux_cmd: string;
     windows_cmd: string;
     cli_cmd: string;

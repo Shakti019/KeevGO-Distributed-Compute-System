@@ -53,6 +53,32 @@ def health() -> Dict[str, Any]:
     }
 
 
+@app.get("/api/resolve-user/{handle}")
+def resolve_user_handle(handle: str, request: Request) -> Dict[str, Any]:
+    """Resolve --username <handle> and auto-allocate global channel + server token."""
+    clean = handle.strip().lower()
+    if not clean:
+        raise HTTPException(status_code=400, detail="Username is required")
+    user_info = _gw.resolve_user_by_handle(clean) if _gw.config.has_db_url else None
+    if user_info and user_info.get("status") != "active":
+        raise HTTPException(status_code=403, detail=f"Account status is {user_info.get('status')}")
+
+    uid = (user_info or {}).get("user_id") or ""
+    email = (user_info or {}).get("email") or clean
+    slug = email.split("@")[0].lower() if "@" in email else clean
+    channel_id = f"user-{slug}"
+    relay_url = str(request.base_url).rstrip("/")
+    return {
+        "ok": True,
+        "username": slug,
+        "owner_user_id": uid,
+        "channel_id": channel_id,
+        "relay_url": relay_url,
+        "server_token": secrets.token_urlsafe(24),
+        "requires_gateway_approval": True,
+    }
+
+
 @app.post("/api/join-codes")
 def create_join_code(req: JoinCodeCreateRequest, request: Request) -> Dict[str, Any]:
     code = f"KV-{secrets.token_hex(2).upper()}"

@@ -52,6 +52,8 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
     executor = HybridExecutor(workspace_root=ws_dir, apps_root=apps_dir)
 
     node_id = bundle_meta["device_id"]
+    require_approval = bool(bundle_meta.get("require_approval", False))
+    approved = not require_approval
     ws_url = f"{relay_ws_url.rstrip('/')}/ws/worker/{bundle_meta['channel_id']}?node_id={node_id}"
 
     while True:
@@ -59,22 +61,41 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
             async with websockets.connect(ws_url, ping_interval=20, ping_timeout=20) as ws:
                 snap = collect_hardware_snapshot(ws_dir)
                 hello = {
-                    "type": "worker_hello",
+                    "type": "worker_join_request" if require_approval else "worker_hello",
                     "node_id": node_id,
+                    "request_id": f"req-{node_id}",
                     "name": platform.node(),
                     "os": platform.system(),
                     "arch": platform.machine(),
                     "gpu_count": len(snap.get("gpus") or []),
-                    "capabilities": snap.get("capabilities") or {},
+                    "capabilities": {
+                        **(snap.get("capabilities") or {}),
+                        "os": platform.system(),
+                        "gpu_count": len(snap.get("gpus") or []),
+                    },
                     "consent_granted": True,
                 }
                 await ws.send(json.dumps(hello))
-                print(f"{GREEN}[ONLINE]{RESET} Connected to Global Relay as {node_id}")
-                print_command_table()
+                if require_approval and not approved:
+                    print(f"{GREEN}[WAITING]{RESET} Sent join request to Gateway ({bundle_meta['channel_id']}). Waiting for approval...")
+                else:
+                    print(f"{GREEN}[ONLINE]{RESET} Connected to Global Relay as {node_id}")
+                    print_command_table()
 
                 async for raw in ws:
                     msg = json.loads(raw)
                     mtype = msg.get("type")
+                    if mtype == "join_approved":
+                        approved = True
+                        require_approval = False
+                        print(f"{GREEN}[APPROVED]{RESET} Gateway approved! Full compute & hardware access active.")
+                        print_command_table()
+                        continue
+                    if mtype == "join_rejected":
+                        print(f"{RED}[REJECTED]{RESET} Connection rejected by Gateway operator.")
+                        return
+                    if not approved:
+                        continue
                     if mtype == "task_request":
                         req = TaskRequest(
                             task_id=str(msg.get("task_id") or uuid.uuid4().hex[:8]),
@@ -207,16 +228,102 @@ def join_with_code(code: str, relay_http_url: str, auto_consent: bool = False) -
     return 0
 
 
+def connect_by_username(username: str, relay_http_url: str, auto_consent: bool = False) -> int:
+    base = relay_http_url.rstrip("/")
+    print_keevgo_banner(relay_url=base, mode=f"GATEWAY CONNECT (@{username})")
+
+    print_step(1, 5, "Resolving KeevGO Account", username)
+    try:
+        info = _fetch_json(f"{base}/api/resolve-user/{username}")
+    except Exception as exc:
+        print_step(1, 5, "Account Resolution Failed", str(exc), status="ERR")
+        return 1
+
+    channel_id = str(info["channel_id"])
+    server_token = str(info.get("server_token") or "")
+    owner_uid = str(info.get("owner_user_id") or "")
+    print_step(1, 5, "Server Token Allocated", f"Channel {channel_id}", status="OK")
+
+    print_step(2, 5, "Requesting Administrator Consent")
+    granted, permanent = request_admin_consent(auto_consent=auto_consent)
+    if not granted:
+        return 1
+
+    device_id = f"vps-{uuid.uuid5(uuid.NAMESPACE_DNS, platform.node() + os.getcwd()).hex[:10]}"
+    print_step(3, 5, "Writing Encrypted Node Bundle", "~/.keevgo/node_bundle.enc")
+    bundle_path = create_encrypted_bundle(
+        device_id=device_id,
+        channel_id=channel_id,
+        relay_url=base,
+        channel_secret=server_token,
+        owner_user_id=owner_uid,
+        permanent_access=permanent,
+    )
+    print_step(3, 5, "Encrypted Bundle Sealed", str(bundle_path), status="OK")
+
+    print_step(4, 5, "Probing Hardware & OS Compute Capabilities")
+    from worker.hardware_inspector import collect_hardware_snapshot
+    snap = collect_hardware_snapshot(str(default_bundle_dir() / "workspaces"))
+    gpu_names = ", ".join(g.get("name", "GPU") for g in (snap.get("gpus") or [])) or "CPU-Only"
+    print_step(
+        4,
+        5,
+        "Hardware Probe Complete",
+        f"{snap['cpu']['logical_cores']} cores · {snap['memory']['total_gb']} GB RAM · {gpu_names}",
+        status="OK",
+    )
+
+    try:
+        _fetch_json(
+            f"{base}/api/devices/register",
+            method="POST",
+            body={
+                "device_id": device_id,
+                "owner_user_id": owner_uid,
+                "hostname": platform.node(),
+                "os": platform.system(),
+                "arch": platform.machine(),
+                "gpu_summary": gpu_names,
+                "device_token_hash": hashlib.sha256(secrets.token_bytes(16)).hexdigest(),
+                "permanent_access": permanent,
+            },
+        )
+    except Exception:
+        pass
+
+    ws_base = base.replace("https://", "wss://").replace("http://", "ws://")
+    print_step(5, 5, "Connecting to Gateway Approval Queue", ws_base, status="OK")
+    asyncio.run(
+        _run_worker_loop(
+            ws_base,
+            {
+                "device_id": device_id,
+                "channel_id": channel_id,
+                "permanent_access": permanent,
+                "require_approval": True,
+            },
+        )
+    )
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="keevgo", description="KeevGO Global Command-Mode Node CLI")
     sub = parser.add_subparsers(dest="cmd")
 
+    p_conn = sub.add_parser("connect", help="Connect to your KeevGO Gateway using only --username")
+    p_conn.add_argument("--username", required=True, help="KeevGO username or Google email")
+    p_conn.add_argument("--relay", default=os.getenv("KEEVGO_RELAY_URL", "http://187.55.162.65"))
+    p_conn.add_argument("--consent", action="store_true", help="Explicitly confirm administrator consent")
+
     p_join = sub.add_parser("join", help="Join a KeevGO Global Compute Grid with a short code")
     p_join.add_argument("code", help="Short Join Code (e.g. KV-8492)")
-    p_join.add_argument("--relay", default=os.getenv("KEEVGO_RELAY_URL", "http://127.0.0.1:8080"))
+    p_join.add_argument("--relay", default=os.getenv("KEEVGO_RELAY_URL", "http://187.55.162.65"))
     p_join.add_argument("--consent", action="store_true", help="Explicitly confirm administrator consent non-interactively")
 
     args = parser.parse_args()
+    if args.cmd == "connect":
+        return connect_by_username(args.username, args.relay, auto_consent=args.consent)
     if args.cmd == "join":
         return join_with_code(args.code, args.relay, auto_consent=args.consent)
     parser.print_help()

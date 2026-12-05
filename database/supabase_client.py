@@ -369,3 +369,32 @@ class SupabaseGateway:
                         item["last_seen"] = str(item["last_seen"])
                     out.append(item)
                 return out
+
+    def resolve_user_by_handle(self, handle: str) -> Optional[Dict[str, Any]]:
+        """Resolve a KeevGO username or email (e.g. 'kshaktisingh111' or full email) to user_id."""
+        clean = (handle or "").strip().lower()
+        if not clean or not self.config.has_db_url:
+            return None
+        with self.connect_pg() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    select p.id::text, p.email, p.full_name, coalesce(c.status, 'active')
+                    from public.user_profiles p
+                    left join public.user_controls c on c.user_id = p.id
+                    where lower(p.email) = %s
+                       or lower(split_part(p.email, '@', 1)) = %s
+                       or lower(replace(p.full_name, ' ', '')) = %s
+                    limit 1;
+                    """,
+                    (clean, clean, clean),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                return {
+                    "user_id": row[0],
+                    "email": row[1],
+                    "full_name": row[2],
+                    "status": row[3],
+                }

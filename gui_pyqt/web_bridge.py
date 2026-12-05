@@ -11,6 +11,7 @@ from models.agent_loop import SwarmAgentLoop
 from models.catalog import ModelCatalog
 from models.downloader import ModelDownloadWorker
 from skills.skills_manager import SkillsManager
+from vps.master_relay_client import MasterRelayClient
 
 
 class WebBridgeAdapter(QObject):
@@ -26,6 +27,8 @@ class WebBridgeAdapter(QObject):
     auth_state_json = pyqtSignal(str)
     open_auth_dialog = pyqtSignal(str)
     auth_completed = pyqtSignal()
+    _relay_state_dirty = pyqtSignal()
+    _relay_task_received = pyqtSignal(str)
 
     def __init__(
         self,
@@ -68,13 +71,34 @@ class WebBridgeAdapter(QObject):
         self._controls_timer.timeout.connect(self._poll_user_controls_async)
         self._controls_timer.start()
 
+        self._raw_bridge_state: Dict[str, Any] = dict(self._last_state)
+        self._relay_state_dirty.connect(self._emit_merged_state)
+        self._relay_task_received.connect(lambda raw: self._handle_task_received(json.loads(raw)))
+        self.global_relay = MasterRelayClient(
+            on_nodes_changed=lambda: self._relay_state_dirty.emit(),
+            on_task_response=lambda resp: self._relay_task_received.emit(json.dumps(resp)),
+            on_log=lambda lvl, msg: self._handle_log_emitted(lvl, msg),
+        )
+        self._maybe_start_global_relay()
+
         self.bridge.state_updated.connect(self._handle_state_updated)
         self.bridge.log_emitted.connect(self._handle_log_emitted)
         self.bridge.task_response_received.connect(self._handle_task_received)
 
-    def _handle_state_updated(self, state: Dict[str, Any]):
-        merged = dict(state)
+    def _maybe_start_global_relay(self):
+        sess = self.user_controls.auth.load_session()
+        if sess and sess.get("email"):
+            self.global_relay.start(str(sess["email"]))
+
+    def _emit_merged_state(self):
+        merged = dict(self._raw_bridge_state)
         merged["theme"] = self._last_state.get("theme", "light")
+        lan_active = list(merged.get("active_nodes") or [])
+        lan_pending = list(merged.get("pending_nodes") or [])
+        g_active = self.global_relay.get_active_nodes()
+        g_pending = self.global_relay.get_pending_nodes()
+        merged["active_nodes"] = lan_active + [n for n in g_active if n["id"] not in {x.get("id") for x in lan_active}]
+        merged["pending_nodes"] = lan_pending + g_pending
         self._last_state = merged
         online_ids = {
             str(n.get("id"))
@@ -90,6 +114,10 @@ class WebBridgeAdapter(QObject):
             return
         self._last_state_json = encoded
         self.state_json_changed.emit(encoded)
+
+    def _handle_state_updated(self, state: Dict[str, Any]):
+        self._raw_bridge_state = dict(state)
+        self._emit_merged_state()
 
     def _handle_log_emitted(self, level: str, message: str):
         payload = {
@@ -200,6 +228,7 @@ class WebBridgeAdapter(QObject):
         def _done(ok: bool, info: Dict[str, Any]):
             if ok:
                 self.user_controls.sync(force=True)
+                self._maybe_start_global_relay()
                 self._handle_log_emitted("SUCCESS", f"Signed in as {info.get('email', 'Google User')} (7-day TTL)")
             else:
                 self._handle_log_emitted("ERROR", str(info.get("error") or "Google sign-in failed"))
@@ -219,6 +248,7 @@ class WebBridgeAdapter(QObject):
 
     @pyqtSlot()
     def sign_out(self):
+        self.global_relay.stop()
         self.user_controls.auth.clear_session()
         self.user_controls.auth.last_error = ""
         self._emit_auth_state(force=True)
@@ -262,6 +292,8 @@ class WebBridgeAdapter(QObject):
         secret = secrets.token_hex(16)
         sess = self.user_controls.auth.load_session() or {}
         owner_uid = str(sess.get("user_id") or "") or None
+        email = str(sess.get("email") or "kshaktisingh111@gmail.com")
+        username = email.split("@")[0].lower() if "@" in email else email
         try:
             self.user_controls.gateway.create_join_token(
                 code=code,
@@ -274,8 +306,10 @@ class WebBridgeAdapter(QObject):
             pass
         return json.dumps({
             "code": code,
+            "username": username,
             "channel_id": channel_id,
             "relay_url": base,
+            "connect_cmd": f"keevgo connect --username {username}",
             "linux_cmd": f"curl -sL {base}/join/{code} | python3 -",
             "windows_cmd": f"irm {base}/ps/{code} | iex",
             "cli_cmd": f"python -m vps.node_runner join {code} --relay {base}",
@@ -297,11 +331,22 @@ class WebBridgeAdapter(QObject):
     def approve_node(self, request_id: str):
         if not self._require_feature("approve_node"):
             return
+        if self.global_relay.has_request(request_id):
+            self.global_relay.approve_node(request_id)
+            return
         self.bridge.approve_node(request_id)
 
     @pyqtSlot(str)
     def reject_node(self, request_id: str):
+        if self.global_relay.has_request(request_id):
+            self.global_relay.reject_node(request_id)
+            return
         self.bridge.reject_node(request_id)
+
+    def _dispatch_task_any(self, target: str, action: str, args: Dict[str, Any]) -> str:
+        if self.global_relay.has_node(target):
+            return self.global_relay.send_task(target, action, args)
+        return self.bridge.send_task(target, action, args) or ""
 
     @pyqtSlot(str, str, str, result=str)
     def send_task(self, target: str, action: str, args_json: str) -> str:
@@ -309,7 +354,7 @@ class WebBridgeAdapter(QObject):
             args = json.loads(args_json) if args_json else {}
         except Exception:
             args = {}
-        return self.bridge.send_task(target, action, args) or ""
+        return self._dispatch_task_any(target, action, args)
 
     @pyqtSlot(str)
     def deploy_device_tab(self, target: str):
@@ -386,6 +431,11 @@ class WebBridgeAdapter(QObject):
     def request_hardware_snapshot(self, node_id: str):
         if not self._require_feature("allow_hardware_inspector"):
             return
+        if self.global_relay.has_node(node_id):
+            tid = self.global_relay.send_task(node_id, "hardware.snapshot", {"step_id": "hw_snap"})
+            if tid:
+                self._hw_snap_tasks.add(tid)
+            return
         self._ensure_hw_inspector_deployed(node_id)
         code = (
             "import json\n"
@@ -405,11 +455,20 @@ class WebBridgeAdapter(QObject):
         if not self._require_feature("allow_hardware_control"):
             return
         self.user_controls.record_usage(is_agent_run=False)
-        self._ensure_hw_inspector_deployed(node_id)
         try:
             params = json.loads(params_json) if params_json else {}
         except Exception:
             params = {}
+        if self.global_relay.has_node(node_id):
+            tid = self.global_relay.send_task(
+                node_id,
+                "hardware.control",
+                {"command": command, "params": params, "step_id": "hw_ctrl"},
+            )
+            if tid:
+                self._hw_ctrl_tasks.add(tid)
+            return
+        self._ensure_hw_inspector_deployed(node_id)
         code = (
             "import json\n"
             + self._hw_sys_path_preamble()

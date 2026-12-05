@@ -63,10 +63,12 @@ export function FleetView({
 }: FleetViewProps) {
   const [menuNodeId, setMenuNodeId] = useState<string | null>(null);
   const [inviteCmd, setInviteCmd] = useState<string | null>(null);
-  const [cmdModeTab, setCmdModeTab] = useState<"cli" | "linux" | "windows" | "lan">("cli");
+  const [cmdModeTab, setCmdModeTab] = useState<"connect" | "cli" | "linux" | "windows" | "lan">("connect");
   const [relayUrl, setRelayUrl] = useState("http://187.55.162.65");
   const [globalJoin, setGlobalJoin] = useState<{
     code: string;
+    username?: string;
+    connect_cmd?: string;
     linux_cmd: string;
     windows_cmd: string;
     cli_cmd: string;
@@ -94,7 +96,9 @@ export function FleetView({
   };
 
   const activeModalCommand =
-    cmdModeTab === "cli"
+    cmdModeTab === "connect"
+      ? globalJoin?.connect_cmd || "keevgo connect --username <your_username>"
+      : cmdModeTab === "cli"
       ? globalJoin?.cli_cmd || ""
       : cmdModeTab === "linux"
       ? globalJoin?.linux_cmd || ""
@@ -509,9 +513,10 @@ export function FleetView({
                 </button>
               </div>
 
-              <div className="mb-3 flex gap-1.5">
+              <div className="mb-3 flex flex-wrap gap-1.5">
                 {[
-                  { id: "cli", label: "KeevGO CLI" },
+                  { id: "connect", label: "keevgo connect" },
+                  { id: "cli", label: "Join Code CLI" },
                   { id: "linux", label: "VPS / Linux" },
                   { id: "windows", label: "Windows PS" },
                   { id: "lan", label: "LAN Fallback" },
@@ -519,7 +524,7 @@ export function FleetView({
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setCmdModeTab(tab.id as "cli" | "linux" | "windows" | "lan")}
+                    onClick={() => setCmdModeTab(tab.id as "connect" | "cli" | "linux" | "windows" | "lan")}
                     className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
                       cmdModeTab === tab.id
                         ? "bg-blue-600 text-white"
