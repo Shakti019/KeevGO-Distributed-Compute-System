@@ -372,21 +372,10 @@ def _spawn_background_daemon(permanent: bool = True) -> int:
     else:
         cmd = [sys.executable, "-m", "vps.node_runner", "daemon"]
 
-    log_path = default_bundle_dir() / "daemon.log"
-    log_fh = open(log_path, "a", encoding="utf-8")
     if os.name == "nt":
-        DETACHED_PROCESS = 0x00000008
-        CREATE_NEW_PROCESS_GROUP = 0x00000200
         CREATE_NO_WINDOW = 0x08000000
-        proc = subprocess.Popen(
-            cmd,
-            stdout=log_fh,
-            stderr=log_fh,
-            stdin=subprocess.DEVNULL,
-            creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW,
-            close_fds=True,
-        )
-        if permanent and getattr(sys, "frozen", False):
+        # 1. Preferred: Register & launch via Windows Task Scheduler (completely outside CMD job tree + survives reboot)
+        if getattr(sys, "frozen", False):
             try:
                 subprocess.run(
                     [
@@ -397,13 +386,46 @@ def _spawn_background_daemon(permanent: bool = True) -> int:
                     capture_output=True,
                     creationflags=CREATE_NO_WINDOW,
                 )
+                r_run = subprocess.run(
+                    ["schtasks", "/Run", "/TN", "KeevGODaemon"],
+                    capture_output=True,
+                    creationflags=CREATE_NO_WINDOW,
+                )
+                if r_run.returncode == 0:
+                    return 0
             except Exception:
                 pass
-        return proc.pid
+
+        # 2. Fallback: Detached + Breakaway from CMD Job Object
+        DETACHED_PROCESS = 0x00000008
+        CREATE_NEW_PROCESS_GROUP = 0x00000200
+        CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+        flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+                creationflags=flags,
+                close_fds=True,
+            )
+            return proc.pid
+        except Exception:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+                creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW,
+                close_fds=True,
+            )
+            return proc.pid
+
     proc = subprocess.Popen(
         cmd,
-        stdout=log_fh,
-        stderr=log_fh,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
         stdin=subprocess.DEVNULL,
         start_new_session=True,
         close_fds=True,
@@ -412,9 +434,16 @@ def _spawn_background_daemon(permanent: bool = True) -> int:
 
 
 def run_daemon() -> int:
+    log_path = default_bundle_dir() / "daemon.log"
+    try:
+        log_fh = open(log_path, "a", encoding="utf-8", buffering=1)
+        sys.stdout = log_fh  # type: ignore[assignment]
+        sys.stderr = log_fh  # type: ignore[assignment]
+    except Exception:
+        pass
     cfg_path = default_bundle_dir() / "daemon_config.json"
     if not cfg_path.is_file():
-        print(f"{RED}No daemon_config.json found. Run 'keevgo connect --username <user>' first.{RESET}")
+        print(f"{RED}No daemon_config.json found. Run 'keevgo connect --username <user>' first.{RESET}", flush=True)
         return 1
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     asyncio.run(_run_worker_loop(cfg["relay_ws_url"], cfg))

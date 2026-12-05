@@ -437,6 +437,12 @@ class WebBridgeAdapter(QObject):
             if tid:
                 self._hw_snap_tasks.add(tid)
             return
+        if str(node_id).startswith("vps-"):
+            self.hardware_snapshot_json.emit(json.dumps({
+                "node_id": node_id,
+                "error": "Global node is offline or reconnecting...",
+            }))
+            return
         self._ensure_hw_inspector_deployed(node_id)
         code = (
             "import json\n"
