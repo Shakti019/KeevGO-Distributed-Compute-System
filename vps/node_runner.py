@@ -121,6 +121,59 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                     print(f"{GREEN}[ONLINE]{RESET} Connected to Global Relay as {node_id}", flush=True)
                     print_command_table()
 
+                ws_send_lock = asyncio.Lock()
+
+                async def _handle_task_msg(msg_obj: dict) -> None:
+                    req = TaskRequest(
+                        task_id=str(msg_obj.get("task_id") or uuid.uuid4().hex[:8]),
+                        action=str(msg_obj.get("action") or "python.exec"),
+                        arguments=dict(msg_obj.get("arguments") or {}),
+                    )
+                    if req.action == "hardware.snapshot":
+                        res_obj = await asyncio.to_thread(collect_hardware_snapshot, ws_dir)
+                        res_payload = {
+                            "type": "task_response",
+                            "node_id": node_id,
+                            "task_id": req.task_id,
+                            "action": req.action,
+                            "step_id": "hw_snap",
+                            "status": "accepted",
+                            "stdout": json.dumps(res_obj),
+                            "stderr": "",
+                        }
+                    elif req.action == "hardware.control":
+                        ctrl_res = await asyncio.to_thread(
+                            execute_hardware_control,
+                            str(req.arguments.get("command", "")),
+                            dict(req.arguments.get("params") or {}),
+                            ws_dir,
+                        )
+                        res_payload = {
+                            "type": "task_response",
+                            "node_id": node_id,
+                            "task_id": req.task_id,
+                            "action": req.action,
+                            "step_id": "hw_ctrl",
+                            "status": "accepted" if ctrl_res.get("ok") else "rejected",
+                            "stdout": json.dumps(ctrl_res),
+                            "stderr": str(ctrl_res.get("error") or ""),
+                        }
+                    else:
+                        t_res = await asyncio.to_thread(runtime.execute_task, req)
+                        res_payload = {
+                            "type": "task_response",
+                            "node_id": node_id,
+                            "task_id": req.task_id,
+                            "action": req.action,
+                            "step_id": str(req.arguments.get("step_id") or ""),
+                            "status": t_res.status,
+                            "stdout": t_res.stdout,
+                            "stderr": t_res.stderr,
+                            "result": t_res.result,
+                        }
+                    async with ws_send_lock:
+                        await ws.send(json.dumps(res_payload))
+
                 async for raw in ws:
                     msg = json.loads(raw)
                     mtype = msg.get("type")
@@ -136,54 +189,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                     if not approved:
                         continue
                     if mtype == "task_request":
-                        req = TaskRequest(
-                            task_id=str(msg.get("task_id") or uuid.uuid4().hex[:8]),
-                            action=str(msg.get("action") or "python.exec"),
-                            arguments=dict(msg.get("arguments") or {}),
-                        )
-                        if req.action == "hardware.snapshot":
-                            res_obj = await asyncio.to_thread(collect_hardware_snapshot, ws_dir)
-                            res_payload = {
-                                "type": "task_response",
-                                "node_id": node_id,
-                                "task_id": req.task_id,
-                                "action": req.action,
-                                "step_id": "hw_snap",
-                                "status": "accepted",
-                                "stdout": json.dumps(res_obj),
-                                "stderr": "",
-                            }
-                        elif req.action == "hardware.control":
-                            ctrl_res = await asyncio.to_thread(
-                                execute_hardware_control,
-                                str(req.arguments.get("command", "")),
-                                dict(req.arguments.get("params") or {}),
-                                ws_dir,
-                            )
-                            res_payload = {
-                                "type": "task_response",
-                                "node_id": node_id,
-                                "task_id": req.task_id,
-                                "action": req.action,
-                                "step_id": "hw_ctrl",
-                                "status": "accepted" if ctrl_res.get("ok") else "rejected",
-                                "stdout": json.dumps(ctrl_res),
-                                "stderr": str(ctrl_res.get("error") or ""),
-                            }
-                        else:
-                            t_res = await asyncio.to_thread(runtime.execute_task, req)
-                            res_payload = {
-                                "type": "task_response",
-                                "node_id": node_id,
-                                "task_id": req.task_id,
-                                "action": req.action,
-                                "step_id": str(req.arguments.get("step_id") or ""),
-                                "status": t_res.status,
-                                "stdout": t_res.stdout,
-                                "stderr": t_res.stderr,
-                                "result": t_res.result,
-                            }
-                        await ws.send(json.dumps(res_payload))
+                        asyncio.create_task(_handle_task_msg(msg))
         except KeyboardInterrupt:
             break
         except Exception as exc:

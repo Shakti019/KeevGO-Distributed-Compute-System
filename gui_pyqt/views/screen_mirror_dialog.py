@@ -164,7 +164,7 @@ class ScreenMirrorWindow(QDialog):
         top_bar.addStretch()
 
         self.chk_hd = QCheckBox("Full HD 1080p")
-        self.chk_hd.setChecked(True)
+        self.chk_hd.setChecked(False)
         top_bar.addWidget(self.chk_hd)
 
         lbl_rate = QLabel("Rate:")
@@ -319,14 +319,15 @@ class ScreenMirrorWindow(QDialog):
         if not self.is_mirroring or not self._permission_granted or not self.bridge:
             return
         now = time.time()
-        if self._frame_in_flight and (now - self._last_request_ts) < 5.0:
+        if self._frame_in_flight and (now - self._last_request_ts) < 2.5:
             return
         self._frame_in_flight = True
         self._last_request_ts = now
+        is_hd = self.chk_hd.isChecked()
         self.bridge.send_task(
             self.node_id,
             "screen.frame",
-            {"hd": self.chk_hd.isChecked(), "max_width": 1920, "quality": 85},
+            {"hd": True, "max_width": 1920 if is_hd else 1280, "quality": 80 if is_hd else 58},
         )
 
     def _render_b64_frame(self, b64_data: str):
@@ -341,7 +342,7 @@ class ScreenMirrorWindow(QDialog):
                 scaled = pixmap.scaled(
                     self.image_label.size(),
                     Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
+                    Qt.TransformationMode.FastTransformation,
                 )
                 self.image_label.setPixmap(scaled)
                 now = time.time()

@@ -28,7 +28,7 @@ class WebBridgeAdapter(QObject):
     open_auth_dialog = pyqtSignal(str)
     auth_completed = pyqtSignal()
     _relay_state_dirty = pyqtSignal()
-    _relay_task_received = pyqtSignal(str)
+    _relay_task_received = pyqtSignal(object)
 
     def __init__(
         self,
@@ -73,10 +73,10 @@ class WebBridgeAdapter(QObject):
 
         self._raw_bridge_state: Dict[str, Any] = dict(self._last_state)
         self._relay_state_dirty.connect(self._emit_merged_state)
-        self._relay_task_received.connect(lambda raw: self.bridge.task_response_received.emit(json.loads(raw)))
+        self._relay_task_received.connect(lambda resp: self.bridge.task_response_received.emit(resp))
         self.global_relay = MasterRelayClient(
             on_nodes_changed=lambda: self._relay_state_dirty.emit(),
-            on_task_response=lambda resp: self._relay_task_received.emit(json.dumps(resp)),
+            on_task_response=lambda resp: self._relay_task_received.emit(resp),
             on_log=lambda lvl, msg: self._handle_log_emitted(lvl, msg),
         )
         self.bridge._global_relay = self.global_relay

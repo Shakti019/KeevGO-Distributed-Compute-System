@@ -11,8 +11,29 @@ import os
 import platform
 import shutil
 import subprocess
+import threading
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
+
+_SLOW_CACHE_LOCK = threading.Lock()
+_SLOW_CACHE: Dict[str, tuple[float, Any]] = {}
+
+
+def _cached_call(key: str, ttl_s: float, fn):
+    now = time.monotonic()
+    with _SLOW_CACHE_LOCK:
+        entry = _SLOW_CACHE.get(key)
+        if entry is not None and (now - entry[0]) < ttl_s:
+            return entry[1]
+    val = fn()
+    with _SLOW_CACHE_LOCK:
+        _SLOW_CACHE[key] = (time.monotonic(), val)
+    return val
+
+
+def invalidate_hardware_cache() -> None:
+    with _SLOW_CACHE_LOCK:
+        _SLOW_CACHE.clear()
 
 
 def _run_cmd_full(cmd: List[str], timeout: int = 5) -> tuple[int, str, str]:
@@ -94,8 +115,12 @@ def _collect_gpus() -> List[Dict[str, Any]]:
                 "vendor": "nvidia",
             })
     if not gpus and os.name == "nt":
-        raw = _run_powershell(
-            "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM | ConvertTo-Json -Compress"
+        raw = _cached_call(
+            "wmi_gpu_raw",
+            60.0,
+            lambda: _run_powershell(
+                "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM | ConvertTo-Json -Compress"
+            ),
         )
         if raw:
             try:
@@ -407,9 +432,10 @@ def collect_hardware_snapshot(workspace_root: str = "") -> Dict[str, Any]:
                 "bytes_recv_mb": round((io.bytes_recv / (1024 * 1024)), 2) if io else 0.0,
             })
 
-    # Top processes
-    top_processes: List[Dict[str, Any]] = []
-    if psutil:
+    # Top processes (cached 6s to avoid per-poll Win32 process_iter overhead)
+    def _collect_top_procs() -> List[Dict[str, Any]]:
+        if not psutil:
+            return []
         procs = []
         for p in psutil.process_iter(["pid", "name", "cpu_percent", "memory_info", "status"]):
             try:
@@ -425,15 +451,17 @@ def collect_hardware_snapshot(workspace_root: str = "") -> Dict[str, Any]:
             except Exception:
                 continue
         procs.sort(key=lambda x: (x["memory_mb"], x["cpu_percent"]), reverse=True)
-        top_processes = procs[:18]
+        return procs[:18]
+
+    top_processes: List[Dict[str, Any]] = _cached_call("top_processes", 6.0, _collect_top_procs)
 
     gpus = _collect_gpus()
-    display = _collect_display_brightness()
+    display = _cached_call("display_brightness", 25.0, _collect_display_brightness)
     is_admin = _detect_is_admin()
     per_core_mhz = _collect_per_core_mhz(psutil, logical_cores)
     pkg_power_w: Optional[float] = None
     if os.name == "nt" and not temps:
-        win_temps, pkg_power_w = _collect_windows_thermals()
+        win_temps, pkg_power_w = _cached_call("win_thermals", 12.0, _collect_windows_thermals)
         temps.extend(win_temps)
 
     max_temp_c: Optional[float] = None
@@ -457,7 +485,9 @@ def collect_hardware_snapshot(workspace_root: str = "") -> Dict[str, Any]:
         exec_allowed, exec_reason = True, ""
         has_guard = False
 
-    boost_cap = _collect_cpu_boost_and_cap()
+    boost_cap = _cached_call("boost_cap", 25.0, _collect_cpu_boost_and_cap)
+    power_plan = _cached_call("power_plan", 25.0, _collect_power_plan)
+    usb_devices = _cached_call("usb_devices", 45.0, _collect_usb_devices)
 
     return {
         "ts": round(time.time(), 2),
@@ -482,7 +512,7 @@ def collect_hardware_snapshot(workspace_root: str = "") -> Dict[str, Any]:
             "boost_mode": boost_cap.get("boost_mode", "enabled"),
             "max_throttle_pct": boost_cap.get("max_throttle_pct", 100),
             "load_avg": [round(float(x), 2) for x in load_avg],
-            "power_plan": _collect_power_plan(),
+            "power_plan": power_plan,
         },
         "memory": {
             "total_gb": mem_total,
@@ -503,7 +533,7 @@ def collect_hardware_snapshot(workspace_root: str = "") -> Dict[str, Any]:
         },
         "network": nics[:8],
         "display": display,
-        "usb_devices": _collect_usb_devices(),
+        "usb_devices": usb_devices,
         "top_processes": top_processes,
         "compute_policy": compute_policy,
         "execution_status": {
@@ -527,6 +557,7 @@ def collect_hardware_snapshot(workspace_root: str = "") -> Dict[str, Any]:
 
 def execute_hardware_control(command: str, params: Dict[str, Any], workspace_root: str = "") -> Dict[str, Any]:
     """Execute a real hardware/OS control action on the worker node."""
+    invalidate_hardware_cache()
     cmd = str(command or "").strip().lower()
 
     if cmd == "kill_process":
