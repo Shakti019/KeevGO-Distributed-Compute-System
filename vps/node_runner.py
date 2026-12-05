@@ -116,9 +116,9 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                 }
                 await ws.send(json.dumps(hello))
                 if require_approval and not approved:
-                    print(f"{GREEN}[WAITING]{RESET} Sent join request to Gateway ({bundle_meta['channel_id']}). Waiting for approval...")
+                    print(f"{GREEN}[WAITING]{RESET} Sent join request to Gateway ({bundle_meta['channel_id']}). Waiting for approval...", flush=True)
                 else:
-                    print(f"{GREEN}[ONLINE]{RESET} Connected to Global Relay as {node_id}")
+                    print(f"{GREEN}[ONLINE]{RESET} Connected to Global Relay as {node_id}", flush=True)
                     print_command_table()
 
                 async for raw in ws:
@@ -127,11 +127,11 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                     if mtype == "join_approved":
                         approved = True
                         require_approval = False
-                        print(f"{GREEN}[APPROVED]{RESET} Gateway approved! Full compute & hardware access active.")
+                        print(f"{GREEN}[APPROVED]{RESET} Gateway approved! Full compute & hardware access active.", flush=True)
                         print_command_table()
                         continue
                     if mtype == "join_rejected":
-                        print(f"{RED}[REJECTED]{RESET} Connection rejected by Gateway operator.")
+                        print(f"{RED}[REJECTED]{RESET} Connection rejected by Gateway operator.", flush=True)
                         return
                     if not approved:
                         continue
@@ -142,7 +142,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                             arguments=dict(msg.get("arguments") or {}),
                         )
                         if req.action == "hardware.snapshot":
-                            res_obj = collect_hardware_snapshot(ws_dir)
+                            res_obj = await asyncio.to_thread(collect_hardware_snapshot, ws_dir)
                             res_payload = {
                                 "type": "task_response",
                                 "node_id": node_id,
@@ -154,7 +154,8 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                                 "stderr": "",
                             }
                         elif req.action == "hardware.control":
-                            ctrl_res = execute_hardware_control(
+                            ctrl_res = await asyncio.to_thread(
+                                execute_hardware_control,
                                 str(req.arguments.get("command", "")),
                                 dict(req.arguments.get("params") or {}),
                                 ws_dir,
@@ -170,7 +171,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                                 "stderr": str(ctrl_res.get("error") or ""),
                             }
                         else:
-                            t_res = runtime.execute_task(req)
+                            t_res = await asyncio.to_thread(runtime.execute_task, req)
                             res_payload = {
                                 "type": "task_response",
                                 "node_id": node_id,
@@ -186,7 +187,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
         except KeyboardInterrupt:
             break
         except Exception as exc:
-            print(f"{RED}[RECONNECT]{RESET} Relay connection dropped ({exc}); retrying in 4s...")
+            print(f"{RED}[RECONNECT]{RESET} Relay connection dropped ({exc}); retrying in 4s...", flush=True)
             await asyncio.sleep(4)
 
 
@@ -374,25 +375,44 @@ def _spawn_background_daemon(permanent: bool = True) -> int:
 
     if os.name == "nt":
         CREATE_NO_WINDOW = 0x08000000
-        # 1. Preferred: Register & launch via Windows Task Scheduler (completely outside CMD job tree + survives reboot)
+        install_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "KeevGO"
+        install_dir.mkdir(parents=True, exist_ok=True)
+
+        # 1. Preferred: Launch via wscript.exe (pure Windows GUI subsystem — zero console, immune to CMD close)
         if getattr(sys, "frozen", False):
+            vbs_path = install_dir / "launch_daemon.vbs"
+            vbs_path.write_text(
+                'Set WshShell = CreateObject("WScript.Shell")\n'
+                'WshShell.Run """" & WScript.Arguments(0) & """ daemon", 0, False\n',
+                encoding="utf-8",
+            )
+            if permanent:
+                try:
+                    import winreg
+                    with winreg.OpenKey(
+                        winreg.HKEY_CURRENT_USER,
+                        r"Software\Microsoft\Windows\CurrentVersion\Run",
+                        0,
+                        winreg.KEY_SET_VALUE,
+                    ) as rk:
+                        winreg.SetValueEx(
+                            rk,
+                            "KeevGODaemon",
+                            0,
+                            winreg.REG_SZ,
+                            f'wscript.exe "{vbs_path}" "{cmd[0]}"',
+                        )
+                except Exception:
+                    pass
             try:
-                subprocess.run(
-                    [
-                        "schtasks", "/Create", "/TN", "KeevGODaemon",
-                        "/TR", f'"{cmd[0]}" daemon',
-                        "/SC", "ONLOGON", "/F",
-                    ],
-                    capture_output=True,
-                    creationflags=CREATE_NO_WINDOW,
+                p_w = subprocess.Popen(
+                    ["wscript.exe", str(vbs_path), cmd[0]],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    stdin=subprocess.DEVNULL,
+                    close_fds=True,
                 )
-                r_run = subprocess.run(
-                    ["schtasks", "/Run", "/TN", "KeevGODaemon"],
-                    capture_output=True,
-                    creationflags=CREATE_NO_WINDOW,
-                )
-                if r_run.returncode == 0:
-                    return 0
+                return p_w.pid
             except Exception:
                 pass
 
