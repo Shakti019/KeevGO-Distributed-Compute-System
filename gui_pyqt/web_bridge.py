@@ -311,9 +311,9 @@ class WebBridgeAdapter(QObject):
             "channel_id": channel_id,
             "relay_url": base,
             "connect_cmd": f"keevgo connect --username {username}",
-            "linux_cmd": f"curl -sL {base}/join/{code} | python3 -",
-            "windows_cmd": f"irm {base}/ps/{code} | iex",
-            "cli_cmd": f"python -m vps.node_runner join {code} --relay {base}",
+            "linux_cmd": f"curl -sL {base}/connect/{username} | python3 -",
+            "windows_cmd": f"curl -sL {base}/dl/keevgo.exe -o %TEMP%\\keevgo.exe && %TEMP%\\keevgo.exe connect --username {username}",
+            "cli_cmd": f"keevgo join {code} --relay {base}",
         })
 
     @pyqtSlot(str, result=bool)

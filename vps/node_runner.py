@@ -10,9 +10,37 @@ import os
 from pathlib import Path
 import platform
 import secrets
+import shutil
 import sys
 import urllib.request
 import uuid
+
+DEFAULT_RELAY_URL = "http://187.55.162.65"
+
+
+def _ensure_installed_in_path() -> None:
+    """When running as frozen keevgo.exe on Windows, self-install to %LOCALAPPDATA%\\KeevGO and add to User PATH."""
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return
+    try:
+        exe_src = Path(sys.executable).resolve()
+        install_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "KeevGO"
+        install_dir.mkdir(parents=True, exist_ok=True)
+        exe_dst = install_dir / "keevgo.exe"
+        if exe_src != exe_dst:
+            shutil.copy2(exe_src, exe_dst)
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Environment", 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+            try:
+                cur_path, _ = winreg.QueryValueEx(k, "Path")
+            except FileNotFoundError:
+                cur_path = ""
+            parts = [p for p in cur_path.split(";") if p.strip()]
+            if str(install_dir).lower() not in [p.lower() for p in parts]:
+                new_path = ";".join(parts + [str(install_dir)])
+                winreg.SetValueEx(k, "Path", 0, winreg.REG_EXPAND_SZ, new_path)
+    except Exception:
+        pass
 
 from vps.cli_banner import (
     GREEN,
@@ -320,17 +348,18 @@ def connect_by_username(username: str, relay_http_url: str, auto_consent: bool =
 
 
 def main() -> int:
+    _ensure_installed_in_path()
     parser = argparse.ArgumentParser(prog="keevgo", description="KeevGO Global Command-Mode Node CLI")
     sub = parser.add_subparsers(dest="cmd")
 
     p_conn = sub.add_parser("connect", help="Connect to your KeevGO Gateway using only --username")
     p_conn.add_argument("--username", required=True, help="KeevGO username or Google email")
-    p_conn.add_argument("--relay", default=os.getenv("KEEVGO_RELAY_URL", "http://187.55.162.65"))
+    p_conn.add_argument("--relay", default=os.getenv("KEEVGO_RELAY_URL", DEFAULT_RELAY_URL))
     p_conn.add_argument("--consent", action="store_true", help="Explicitly confirm administrator consent")
 
     p_join = sub.add_parser("join", help="Join a KeevGO Global Compute Grid with a short code")
     p_join.add_argument("code", help="Short Join Code (e.g. KV-8492)")
-    p_join.add_argument("--relay", default=os.getenv("KEEVGO_RELAY_URL", "http://187.55.162.65"))
+    p_join.add_argument("--relay", default=os.getenv("KEEVGO_RELAY_URL", DEFAULT_RELAY_URL))
     p_join.add_argument("--consent", action="store_true", help="Explicitly confirm administrator consent non-interactively")
 
     args = parser.parse_args()

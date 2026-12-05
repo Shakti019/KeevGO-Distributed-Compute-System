@@ -516,9 +516,9 @@ export function FleetView({
               <div className="mb-3 flex flex-wrap gap-1.5">
                 {[
                   { id: "connect", label: "keevgo connect" },
-                  { id: "cli", label: "Join Code CLI" },
+                  { id: "windows", label: "Windows CMD" },
                   { id: "linux", label: "VPS / Linux" },
-                  { id: "windows", label: "Windows PS" },
+                  { id: "cli", label: "Join Code" },
                   { id: "lan", label: "LAN Fallback" },
                 ].map((tab) => (
                   <button

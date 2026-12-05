@@ -35,6 +35,8 @@ token.txt
 .shac_workspaces/
 .shac_apps/
 .shac_oauth_profile/
+dist_cli/
+build_cli/
 *.log
 shac.log
 scratch/
