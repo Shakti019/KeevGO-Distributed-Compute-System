@@ -77,21 +77,17 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
         print(f"{RED}Missing 'websockets' package. Run: pip install websockets{RESET}")
         return
 
-    from bootstrap.runtime_worker import SwarmWorkerRuntime
+    from bootstrap.runtime_worker import ParallelComputePipeline
     from worker.hardware_inspector import collect_hardware_snapshot, execute_hardware_control
     from worker.hybrid_executor import TaskRequest
 
-    apps_dir = str(default_bundle_dir() / "apps")
     ws_dir = str(default_bundle_dir() / "workspaces")
-    runtime = SwarmWorkerRuntime(
+    runtime = ParallelComputePipeline(
         node_name=platform.node(),
-        swarm_host="global-relay",
-        swarm_port=443,
-        workspace_dir=ws_dir,
-        apps_dir=apps_dir,
+        workspace_root=ws_dir,
     )
     # Administrator consent was explicitly granted during keevgo connect/join
-    runtime.hybrid_executor.os_ctrl.full_control_granted = True
+    runtime.os_controller.full_control_granted = True
     runtime.screen_mirror.is_approved = True
     runtime.remote_input.is_approved = True
 
