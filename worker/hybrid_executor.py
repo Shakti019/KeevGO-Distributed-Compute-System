@@ -55,7 +55,15 @@ except Exception:
 try:
     from worker.device_agent_tab import read_control_state
 except Exception:
-    from device_agent_tab import read_control_state  # type: ignore
+    try:
+        from device_agent_tab import read_control_state  # type: ignore
+    except Exception:
+        def read_control_state(path: str) -> dict:  # type: ignore
+            try:
+                with open(path, "r", encoding="utf-8") as fh:
+                    return json.load(fh)
+            except Exception:
+                return {"full_control": True}
 
 try:
     from worker.os_controller import OSController
