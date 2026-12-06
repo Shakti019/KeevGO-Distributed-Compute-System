@@ -81,8 +81,8 @@ _FLOATING_TAB_HTML = """<!DOCTYPE html>
     background-image:
       radial-gradient(circle at 0% 20%, rgba(167, 243, 208, 0.28) 0%, transparent 42%),
       radial-gradient(circle at 100% 15%, rgba(191, 219, 254, 0.30) 0%, transparent 42%);
-    border: 1px solid rgba(24, 24, 27, 0.10);
-    border-radius: 16px;
+    border: 1px solid #e4e4e7;
+    border-radius: 20px;
     display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
   }
   .topbar {
@@ -91,10 +91,9 @@ _FLOATING_TAB_HTML = """<!DOCTYPE html>
   }
   .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .logo-badge {
-    width: 32px; height: 32px; border-radius: 10px;
-    background: rgba(255, 255, 255, 0.85);
-    border: 1px solid rgba(24, 24, 27, 0.09);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+    width: 34px; height: 34px; border-radius: 10px;
+    background: #09090b;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
     display: flex; align-items: center; justify-content: center; flex-shrink: 0;
   }
   .title-wrap { min-width: 0; }
@@ -175,7 +174,7 @@ _FLOATING_TAB_HTML = """<!DOCTYPE html>
   <div class="topbar">
     <div class="brand">
       <div class="logo-badge">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"/><line x1="12" y1="22" x2="12" y2="15.5"/><polyline points="22 8.5 12 15.5 2 8.5"/></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/><circle cx="12" cy="12" r="2.2" fill="#38bdf8"/></svg>
       </div>
       <div class="title-wrap">
         <div class="title" id="nodeName">KeevGO Node</div>
