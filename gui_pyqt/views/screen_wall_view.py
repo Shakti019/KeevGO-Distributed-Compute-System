@@ -117,14 +117,15 @@ class DeviceScreenTile(QFrame):
         if not self.is_streaming or not self.permission_granted:
             return
         now = time.time()
-        if self.frame_in_flight and (now - self.last_request_ts) < 5.0:
+        if self.frame_in_flight and (now - self.last_request_ts) < 2.5:
             return
         self.frame_in_flight = True
         self.last_request_ts = now
+        is_hd = self.chk_hd.isChecked()
         self.bridge.send_task(
             self.node_id,
             "screen.frame",
-            {"hd": self.chk_hd.isChecked(), "max_width": 1600, "quality": 82},
+            {"hd": True, "max_width": 1920 if is_hd else 1280, "quality": 80 if is_hd else 62},
         )
 
     def handle_response(self, resp: dict):

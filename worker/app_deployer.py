@@ -87,10 +87,24 @@ class AppBundleReceiver:
     def launch_app(self, app_name: str, filename: str, extra_args: List[str] | None = None) -> int:
         app_dir = self._safe_app_dir(app_name)
         target_path = os.path.join(app_dir, os.path.basename(filename))
-        if not os.path.isfile(target_path):
-            raise FileNotFoundError(f"Deployed app not found: {target_path}")
+        args_list = list(extra_args or [])
 
-        cmd = [sys.executable, target_path] + list(extra_args or [])
+        if getattr(sys, "frozen", False):
+            # Frozen keevgo.exe cannot execute raw .py scripts via sys.executable;
+            # dispatch bundled UI apps through `keevgo.exe run-app <app_name>`.
+            if app_name in ("device_agent", "ai_browser"):
+                cmd = [sys.executable, "run-app", app_name] + args_list
+            else:
+                import shutil
+                py_bin = shutil.which("python") or shutil.which("python3")
+                if not py_bin or not os.path.isfile(target_path):
+                    raise FileNotFoundError(f"Cannot launch external script '{filename}' in frozen mode.")
+                cmd = [py_bin, target_path] + args_list
+        else:
+            if not os.path.isfile(target_path):
+                raise FileNotFoundError(f"Deployed app not found: {target_path}")
+            cmd = [sys.executable, target_path] + args_list
+
         kwargs: Dict[str, Any] = {"cwd": app_dir}
         if os.name == "nt":
             flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)

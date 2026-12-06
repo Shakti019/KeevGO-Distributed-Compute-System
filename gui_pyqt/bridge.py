@@ -235,7 +235,11 @@ class SwarmBridge(QObject):
                 for ch in deployer.build_deploy_chunks("device_agent", entry_name, src_path):
                     self.send_task(target_node, "app.deploy_chunk", ch)
 
-        ep = f"{self.server.advertise_host}:{self.server.port}" if self.server else "Master Gateway"
+        ep = (
+            "Global Relay"
+            if (self._global_relay is not None and self._global_relay.has_node(target_node))
+            else (f"{self.server.advertise_host}:{self.server.port}" if self.server else "Master Gateway")
+        )
         self.send_task(
             target_node,
             "app.launch",
@@ -268,7 +272,11 @@ class SwarmBridge(QObject):
                 for ch in deployer.build_deploy_chunks("ai_browser", entry_name, src_path):
                     self.send_task(target_node, "app.deploy_chunk", ch)
 
-        ep = f"{self.server.advertise_host}:{self.server.port}" if self.server else "Master Gateway"
+        ep = (
+            "Global Relay"
+            if (self._global_relay is not None and self._global_relay.has_node(target_node))
+            else (f"{self.server.advertise_host}:{self.server.port}" if self.server else "Master Gateway")
+        )
         self.send_task(
             target_node,
             "app.launch",
@@ -280,7 +288,10 @@ class SwarmBridge(QObject):
         if self.server and self.loop:
             ch_id = self.channel.channel_id if self.channel else self.server.active_channel_id
             asyncio.run_coroutine_threadsafe(self.server.broadcast(ch_id, text), self.loop)
-            self.log_emitted.emit("CHAT", f"Master: {text}")
+        if self._global_relay is not None:
+            for gn in self._global_relay.get_active_nodes():
+                self._global_relay.send_task(gn["id"], "chat.message", {"text": text})
+        self.log_emitted.emit("CHAT", f"Master: {text}")
 
     def emit_state(self):
         active_nodes = []

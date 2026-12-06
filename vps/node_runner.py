@@ -135,14 +135,77 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                     print_command_table()
 
                 ws_send_lock = asyncio.Lock()
+                stream_task: asyncio.Task | None = None
+
+                async def _screen_stream_loop(fps: float, max_width: int, quality: int) -> None:
+                    interval = 1.0 / max(1.0, min(20.0, fps))
+                    while True:
+                        t0 = asyncio.get_running_loop().time()
+                        if not ws_send_lock.locked():
+                            f_res = await asyncio.to_thread(
+                                runtime.screen_mirror.capture_hd_frame, max_width, quality
+                            )
+                            if f_res.ok and f_res.b64_jpeg:
+                                pkt = {
+                                    "type": "task_response",
+                                    "node_id": node_id,
+                                    "task_id": f"stream-{uuid.uuid4().hex[:8]}",
+                                    "action": "screen.frame",
+                                    "step_id": "screen_stream",
+                                    "status": "accepted",
+                                    "stdout": json.dumps({
+                                        "ok": True,
+                                        "b64_jpeg": f_res.b64_jpeg,
+                                        "width": f_res.width,
+                                        "height": f_res.height,
+                                        "method": f_res.method,
+                                    }),
+                                    "stderr": "",
+                                }
+                                async with ws_send_lock:
+                                    await ws.send(json.dumps(pkt))
+                        elapsed = asyncio.get_running_loop().time() - t0
+                        await asyncio.sleep(max(0.01, interval - elapsed))
 
                 async def _handle_task_msg(msg_obj: dict) -> None:
+                    nonlocal stream_task
                     req = TaskRequest(
                         task_id=str(msg_obj.get("task_id") or uuid.uuid4().hex[:8]),
                         action=str(msg_obj.get("action") or "python.exec"),
                         arguments=dict(msg_obj.get("arguments") or {}),
                     )
-                    if req.action == "hardware.snapshot":
+                    if req.action == "screen.start":
+                        if stream_task is not None and not stream_task.done():
+                            stream_task.cancel()
+                        fps = float(req.arguments.get("fps") or 10.0)
+                        max_w = int(req.arguments.get("max_width") or 1280)
+                        qual = int(req.arguments.get("quality") or 65)
+                        stream_task = asyncio.create_task(_screen_stream_loop(fps, max_w, qual))
+                        res_payload = {
+                            "type": "task_response",
+                            "node_id": node_id,
+                            "task_id": req.task_id,
+                            "action": req.action,
+                            "step_id": str(req.arguments.get("step_id") or ""),
+                            "status": "accepted",
+                            "stdout": json.dumps({"streaming": True, "fps": fps}),
+                            "stderr": "",
+                        }
+                    elif req.action == "screen.stop":
+                        if stream_task is not None and not stream_task.done():
+                            stream_task.cancel()
+                            stream_task = None
+                        res_payload = {
+                            "type": "task_response",
+                            "node_id": node_id,
+                            "task_id": req.task_id,
+                            "action": req.action,
+                            "step_id": str(req.arguments.get("step_id") or ""),
+                            "status": "accepted",
+                            "stdout": json.dumps({"streaming": False}),
+                            "stderr": "",
+                        }
+                    elif req.action == "hardware.snapshot":
                         res_obj = await asyncio.to_thread(collect_hardware_snapshot, ws_dir)
                         res_payload = {
                             "type": "task_response",
@@ -204,9 +267,14 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                     if mtype == "task_request":
                         asyncio.create_task(_handle_task_msg(msg))
         except KeyboardInterrupt:
+            if stream_task is not None and not stream_task.done():
+                stream_task.cancel()
             update_task.cancel()
             break
         except Exception as exc:
+            if stream_task is not None and not stream_task.done():
+                stream_task.cancel()
+                stream_task = None
             print(f"{RED}[RECONNECT]{RESET} Relay connection dropped ({exc}); retrying in 4s...", flush=True)
             await asyncio.to_thread(check_and_apply_update, relay_http_url, None, True)
             await asyncio.sleep(4)
@@ -510,6 +578,11 @@ def main() -> int:
 
     sub.add_parser("daemon", help="Run persistent background KeevGO node daemon")
 
+    p_run_app = sub.add_parser("run-app", help="Launch bundled KeevGO floating tab or AI browser")
+    p_run_app.add_argument("app_name", choices=["device_agent", "ai_browser"])
+    p_run_app.add_argument("endpoint", nargs="?", default="Global Relay")
+    p_run_app.add_argument("state_file", nargs="?", default=None)
+
     args = parser.parse_args()
     relay_url = getattr(args, "relay", None) or os.getenv("KEEVGO_RELAY_URL", DEFAULT_RELAY_URL)
     if args.cmd in ("connect", "join", "daemon"):
@@ -525,6 +598,12 @@ def main() -> int:
         return join_with_code(args.code, args.relay, auto_consent=args.consent)
     if args.cmd == "daemon":
         return run_daemon()
+    if args.cmd == "run-app":
+        if args.app_name == "device_agent":
+            from worker.device_agent_tab import run_device_tab
+            return run_device_tab(args.endpoint, args.state_file)
+        from worker.ai_browser import run_ai_browser
+        return run_ai_browser(args.endpoint, args.state_file)
     parser.print_help()
     return 0
 

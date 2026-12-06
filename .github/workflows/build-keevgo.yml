@@ -27,7 +27,7 @@ jobs:
       - name: Install CLI build dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller psutil Pillow requests websockets
+          pip install pyinstaller psutil Pillow requests websockets pywebview mss
 
       - name: Build keevgo.exe
         shell: pwsh
@@ -35,6 +35,10 @@ jobs:
           python -m PyInstaller --noconfirm --onefile --name keevgo `
             --distpath dist_cli --workpath build_cli --specpath build_cli --paths . `
             --hidden-import vps.self_updater `
+            --hidden-import webview `
+            --hidden-import mss `
+            --hidden-import worker.device_agent_tab `
+            --hidden-import worker.ai_browser `
             --hidden-import worker.hardware_inspector `
             --hidden-import worker.compute_guard `
             --hidden-import worker.hybrid_executor `

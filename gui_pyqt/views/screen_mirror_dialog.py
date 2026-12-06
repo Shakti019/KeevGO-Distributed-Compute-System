@@ -267,7 +267,7 @@ class ScreenMirrorWindow(QDialog):
             self.lbl_stats.setText("Status: Requesting one-time permission...")
             if self.bridge:
                 self._last_request_ts = time.time()
-                self.bridge.send_task(self.node_id, "screen.start", {})
+                self.bridge.send_task(self.node_id, "screen.start", self._stream_params())
         else:
             self._stop_mirroring_ui("Stopped")
             if self.bridge:
@@ -310,15 +310,30 @@ class ScreenMirrorWindow(QDialog):
         self.btn_toggle.style().polish(self.btn_toggle)
         self.lbl_stats.setText(f"Status: {reason} | Total Frames: {self.frame_count}")
 
+    def _stream_params(self) -> dict:
+        interval = self.fps_combo.currentData() or 100
+        fps = round(1000.0 / max(50, int(interval)), 1)
+        is_hd = self.chk_hd.isChecked()
+        return {
+            "fps": fps,
+            "max_width": 1920 if is_hd else 1280,
+            "quality": 82 if is_hd else 65,
+        }
+
     def _update_timer_interval(self, index: int):
         interval = self.fps_combo.itemData(index)
         if interval:
             self.poll_timer.setInterval(interval)
+        if self.is_mirroring and self._permission_granted and self.bridge:
+            self.bridge.send_task(self.node_id, "screen.start", self._stream_params())
 
     def _request_frame(self):
         if not self.is_mirroring or not self._permission_granted or not self.bridge:
             return
         now = time.time()
+        # Skip polling when worker push-stream is actively delivering frames
+        if (now - self.last_frame_time) < 1.2:
+            return
         if self._frame_in_flight and (now - self._last_request_ts) < 2.5:
             return
         self._frame_in_flight = True

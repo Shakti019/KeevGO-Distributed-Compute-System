@@ -109,7 +109,17 @@ class WebBridgeAdapter(QObject):
         dropped = self._prev_online_ids - online_ids
         for nid in dropped:
             self._hw_deployed_nodes.discard(nid)
+            self.bridge._deployed_tab_nodes.discard(nid.strip().lower())
         self._prev_online_ids = online_ids
+
+        # Auto-deploy Floating Device Tab to newly connected Global Relay nodes
+        for gn in g_active:
+            gnid = str(gn.get("id") or "")
+            gname = str(gn.get("name") or gnid)
+            deploy_key = (gname or gnid).strip().lower()
+            if gnid and deploy_key not in self.bridge._deployed_tab_nodes:
+                self.bridge._deployed_tab_nodes.add(deploy_key)
+                threading.Thread(target=self.bridge.deploy_device_tab, args=(gnid,), daemon=True).start()
         encoded = json.dumps(merged, sort_keys=True)
         if encoded == self._last_state_json:
             return

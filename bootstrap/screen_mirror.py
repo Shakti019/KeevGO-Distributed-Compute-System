@@ -214,23 +214,37 @@ class ScreenMirrorManager(ScreenCaptureInterface):
         return self._capture_tier3_unix()
 
     def capture_hd_frame(self, max_width: int = 1920, quality: int = 85) -> FrameCaptureResult:
-        """Capture an HD JPEG frame (for chunked transport) with fallback to standard capture."""
+        """Capture an HD JPEG frame using fast mss (Tier 0) -> PIL ImageGrab -> PowerShell."""
         try:
-            from PIL import ImageGrab  # type: ignore
+            from PIL import Image  # type: ignore
+            img = None
+            try:
+                import mss  # type: ignore
+                mss_cls = getattr(mss, "MSS", None) or mss.mss
+                with mss_cls() as sct:
+                    mon = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+                    raw = sct.grab(mon)
+                    img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
+            except Exception:
+                img = None
 
-            img = ImageGrab.grab().convert("RGB")
+            if img is None:
+                from PIL import ImageGrab  # type: ignore
+                img = ImageGrab.grab().convert("RGB")
+
             if img.width > max_width:
                 ratio = max_width / float(img.width)
-                img = img.resize((max_width, max(1, int(img.height * ratio))))
+                resample = getattr(getattr(Image, "Resampling", Image), "BILINEAR")
+                img = img.resize((max_width, max(1, int(img.height * ratio))), resample)
             buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=quality, optimize=True)
+            img.save(buf, format="JPEG", quality=quality)
             b64 = base64.b64encode(buf.getvalue()).decode("ascii")
             return FrameCaptureResult(
                 ok=True,
                 b64_jpeg=b64,
                 width=img.width,
                 height=img.height,
-                method=f"pil_hd_q{quality}",
+                method=f"mss_hd_q{quality}",
             )
         except Exception:
             pass
