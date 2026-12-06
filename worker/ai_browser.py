@@ -362,7 +362,7 @@ class _BrowserAPI:
     def __init__(self, endpoint: str, state_file: str):
         self.endpoint = endpoint
         self.state_file = state_file
-        self.main_win = None
+        self._main_win = None
         self._executor = HybridExecutor() if HybridExecutor else None
         self._lock = threading.Lock()
         self._search_seq = 0
@@ -506,7 +506,7 @@ def run_ai_browser(endpoint: str = "Global Relay", state_file: Optional[str] = N
         height=780,
         background_color="#eef4fb",
     )
-    api.main_win = win
+    api._main_win = win
     webview.start()
     return 0
 

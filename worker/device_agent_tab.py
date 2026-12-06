@@ -280,7 +280,7 @@ class _FloatingTabAPI:
     def __init__(self, endpoint: str, state_file: str):
         self.endpoint = endpoint
         self.state_file = state_file
-        self.window = None
+        self._window = None
         self._cpu_hist: Deque[float] = deque([0.0] * 24, maxlen=24)
         self._ram_hist: Deque[float] = deque([0.0] * 24, maxlen=24)
         self._psutil = None
@@ -328,7 +328,7 @@ class _FloatingTabAPI:
         if self._psutil is not None:
             try:
                 if not self._cpu_primed:
-                    time.sleep(0.06)
+                    time.sleep(0.15)
                     self._cpu_primed = True
                 cpu = float(self._psutil.cpu_percent(interval=None))
                 freq = self._psutil.cpu_freq()
@@ -386,16 +386,16 @@ class _FloatingTabAPI:
         subprocess.Popen(cmd, **kwargs)  # type: ignore[arg-type]
 
     def minimize(self) -> None:
-        if self.window is not None:
+        if self._window is not None:
             try:
-                self.window.minimize()
+                self._window.minimize()
             except Exception:
                 pass
 
     def close_window(self) -> None:
-        if self.window is not None:
+        if self._window is not None:
             try:
-                self.window.destroy()
+                self._window.destroy()
             except Exception:
                 pass
 
@@ -431,7 +431,7 @@ def run_device_tab(endpoint: str = "Global Relay", state_file: Optional[str] = N
         resizable=False,
         background_color="#eef4fb",
     )
-    api.window = win
+    api._window = win
     webview.start()
     return 0
 
