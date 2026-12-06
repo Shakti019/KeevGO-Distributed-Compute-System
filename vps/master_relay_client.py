@@ -8,6 +8,8 @@ import os
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional
+
+from vps.tunnel_codec import decode_tunnel_frame, enable_tcp_nodelay, encode_tunnel_batch
 import uuid
 
 
@@ -148,7 +150,9 @@ class MasterRelayClient:
     def _send_json(self, payload: Dict[str, Any]) -> None:
         if self._loop and self._ws:
             try:
-                asyncio.run_coroutine_threadsafe(self._ws.send(json.dumps(payload)), self._loop)
+                asyncio.run_coroutine_threadsafe(
+                    self._ws.send(encode_tunnel_batch([payload])), self._loop
+                )
             except Exception:
                 pass
 
@@ -170,50 +174,52 @@ class MasterRelayClient:
         while not self._stop_ev.is_set():
             try:
                 async with websockets.connect(self._relay_ws_url, ping_interval=20, ping_timeout=20) as ws:
+                    enable_tcp_nodelay(ws)
                     self._ws = ws
                     self._on_log("INFO", f"Global Gateway Relay online ({self._channel_id})")
                     async for raw in ws:
                         if self._stop_ev.is_set():
                             break
                         try:
-                            msg = json.loads(raw)
+                            msgs = decode_tunnel_frame(raw)
                         except Exception:
                             continue
-                        mtype = msg.get("type")
-                        nid = str(msg.get("node_id") or "")
-                        if mtype == "worker_join_request" and nid:
-                            req_id = str(msg.get("request_id") or f"req-{nid}")
-                            with self._lock:
-                                if nid in self._active_nodes:
-                                    continue
-                                self._pending_nodes[req_id] = {
-                                    "id": req_id,
-                                    "request_id": req_id,
-                                    "node_id": nid,
-                                    "name": str(msg.get("name") or nid),
-                                    "os": str(msg.get("os") or "linux"),
-                                    "addr": "global-relay",
-                                    "capabilities": msg.get("capabilities") or {},
-                                }
-                            self._on_log("INFO", f"Global join request from {msg.get('name', nid)} ({nid})")
-                            self._on_nodes_changed()
-                        elif mtype == "worker_hello" and nid:
-                            with self._lock:
-                                self._active_nodes[nid] = {
-                                    "id": nid,
-                                    "name": str(msg.get("name") or nid),
-                                    "addr": "global-relay",
-                                    "capabilities": msg.get("capabilities") or {},
-                                }
-                            self._on_nodes_changed()
-                        elif mtype == "worker_offline" and nid:
-                            with self._lock:
-                                self._active_nodes.pop(nid, None)
-                                for rk in [k for k, v in self._pending_nodes.items() if v.get("node_id") == nid]:
-                                    self._pending_nodes.pop(rk, None)
-                            self._on_nodes_changed()
-                        elif mtype == "task_response":
-                            self._on_task_response(msg)
+                        for msg in msgs:
+                            mtype = msg.get("type")
+                            nid = str(msg.get("node_id") or "")
+                            if mtype == "worker_join_request" and nid:
+                                req_id = str(msg.get("request_id") or f"req-{nid}")
+                                with self._lock:
+                                    if nid in self._active_nodes:
+                                        continue
+                                    self._pending_nodes[req_id] = {
+                                        "id": req_id,
+                                        "request_id": req_id,
+                                        "node_id": nid,
+                                        "name": str(msg.get("name") or nid),
+                                        "os": str(msg.get("os") or "linux"),
+                                        "addr": "global-relay",
+                                        "capabilities": msg.get("capabilities") or {},
+                                    }
+                                self._on_log("INFO", f"Global join request from {msg.get('name', nid)} ({nid})")
+                                self._on_nodes_changed()
+                            elif mtype == "worker_hello" and nid:
+                                with self._lock:
+                                    self._active_nodes[nid] = {
+                                        "id": nid,
+                                        "name": str(msg.get("name") or nid),
+                                        "addr": "global-relay",
+                                        "capabilities": msg.get("capabilities") or {},
+                                    }
+                                self._on_nodes_changed()
+                            elif mtype == "worker_offline" and nid:
+                                with self._lock:
+                                    self._active_nodes.pop(nid, None)
+                                    for rk in [k for k, v in self._pending_nodes.items() if v.get("node_id") == nid]:
+                                        self._pending_nodes.pop(rk, None)
+                                self._on_nodes_changed()
+                            elif mtype == "task_response":
+                                self._on_task_response(msg)
             except Exception:
                 self._ws = None
                 if not self._stop_ev.is_set():

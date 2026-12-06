@@ -111,6 +111,8 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
     while True:
         try:
             async with websockets.connect(ws_url, ping_interval=20, ping_timeout=20) as ws:
+                from vps.tunnel_codec import MicroBatchSender, decode_tunnel_frame, enable_tcp_nodelay
+                enable_tcp_nodelay(ws)
                 snap = collect_hardware_snapshot(ws_dir)
                 hello = {
                     "type": "worker_join_request" if require_approval else "worker_hello",
@@ -135,6 +137,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                     print_command_table()
 
                 ws_send_lock = asyncio.Lock()
+                batch_sender = MicroBatchSender(ws.send, ws_send_lock)
                 stream_task: asyncio.Task | None = None
 
                 async def _screen_stream_loop(fps: float, max_width: int, quality: int) -> None:
@@ -158,8 +161,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                                     "stdout": f_res.b64_jpeg,
                                     "stderr": "",
                                 }
-                                async with ws_send_lock:
-                                    await ws.send(json.dumps(pkt))
+                                await batch_sender.send(pkt)
                         elapsed = asyncio.get_running_loop().time() - t0
                         await asyncio.sleep(max(0.02, interval - elapsed))
 
@@ -258,26 +260,25 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                             "stderr": t_res.stderr,
                             "result": t_res.result,
                         }
-                    async with ws_send_lock:
-                        await ws.send(json.dumps(res_payload))
+                    await batch_sender.send(res_payload)
 
                 async for raw in ws:
-                    msg = json.loads(raw)
-                    mtype = msg.get("type")
-                    if mtype == "join_approved":
-                        approved = True
-                        require_approval = False
-                        print(f"{GREEN}[APPROVED]{RESET} Gateway approved! Full compute & hardware access active.", flush=True)
-                        print_command_table()
-                        continue
-                    if mtype == "join_rejected":
-                        print(f"{RED}[REJECTED]{RESET} Connection removed/rejected by Gateway operator.", flush=True)
-                        perform_zero_trace_uninstall(exit_after=True)
-                        return
-                    if not approved:
-                        continue
-                    if mtype == "task_request":
-                        asyncio.create_task(_handle_task_msg(msg))
+                    for msg in decode_tunnel_frame(raw):
+                        mtype = msg.get("type")
+                        if mtype == "join_approved":
+                            approved = True
+                            require_approval = False
+                            print(f"{GREEN}[APPROVED]{RESET} Gateway approved! Full compute & hardware access active.", flush=True)
+                            print_command_table()
+                            continue
+                        if mtype == "join_rejected":
+                            print(f"{RED}[REJECTED]{RESET} Connection removed/rejected by Gateway operator.", flush=True)
+                            perform_zero_trace_uninstall(exit_after=True)
+                            return
+                        if not approved:
+                            continue
+                        if mtype == "task_request":
+                            asyncio.create_task(_handle_task_msg(msg))
         except KeyboardInterrupt:
             if stream_task is not None and not stream_task.done():
                 stream_task.cancel()
@@ -653,6 +654,8 @@ def run_daemon() -> int:
 
 
 def main() -> int:
+    import multiprocessing
+    multiprocessing.freeze_support()
     cleanup_old_binary()
     _ensure_installed_in_path()
     parser = argparse.ArgumentParser(prog="keevgo", description="KeevGO Global Command-Mode Node CLI")

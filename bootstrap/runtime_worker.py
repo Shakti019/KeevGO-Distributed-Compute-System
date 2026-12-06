@@ -183,6 +183,7 @@ class ParallelComputePipeline(BaseComputePipeline):
         self.events_log_file = os.path.join(self.app_receiver.apps_root, "agent_events.log")
         self._procs_lock = threading.Lock()
         self._active_procs: Dict[str, subprocess.Popen] = {}
+        self._active_sandboxes: Dict[str, Any] = {}
 
     def _run_tracked_subprocess(
         self,
@@ -192,7 +193,10 @@ class ParallelComputePipeline(BaseComputePipeline):
         timeout: int,
         task_id: str,
         cpu_cores: int = 0,
+        ram_limit_gb: float = 0.0,
     ) -> tuple[int, str, str]:
+        from worker.job_sandbox import KernelJobSandbox
+
         run_env = dict(env)
         if getattr(sys, "frozen", False):
             run_env.pop("_MEIPASS2", None)
@@ -206,24 +210,22 @@ class ParallelComputePipeline(BaseComputePipeline):
             text=True,
             creationflags=0x08000000 if os.name == "nt" else 0,
         )
+        sandbox = KernelJobSandbox(proc.pid, cpu_cores=cpu_cores, ram_limit_gb=ram_limit_gb)
         with self._procs_lock:
             self._active_procs[task_id] = proc
-        if cpu_cores > 0:
-            try:
-                import psutil  # type: ignore
-                max_c = os.cpu_count() or 1
-                psutil.Process(proc.pid).cpu_affinity(list(range(min(cpu_cores, max_c))))
-            except Exception:
-                pass
+            self._active_sandboxes[task_id] = sandbox
         try:
             out, err = proc.communicate(timeout=timeout)
             return int(proc.returncode or 0), out or "", err or ""
         except subprocess.TimeoutExpired:
+            sandbox.terminate()
             self._kill_tracked_proc(proc)
             return 1, "", f"Task timed out after {timeout}s"
         finally:
+            sandbox.close()
             with self._procs_lock:
                 self._active_procs.pop(task_id, None)
+                self._active_sandboxes.pop(task_id, None)
 
     @staticmethod
     def _kill_tracked_proc(proc: subprocess.Popen) -> None:
@@ -329,6 +331,7 @@ class ParallelComputePipeline(BaseComputePipeline):
                     timeout=int(args.get("timeout", 120)),
                     task_id=task.task_id,
                     cpu_cores=int(args.get("cpu_cores") or 0),
+                    ram_limit_gb=float(args.get("ram_limit_gb") or 0.0),
                 )
                 result = f"exit code: {rc}"
             except Exception as exc:
@@ -339,6 +342,9 @@ class ParallelComputePipeline(BaseComputePipeline):
             target_tid = str(args.get("target_task_id") or "").strip()
             with self._procs_lock:
                 proc = self._active_procs.get(target_tid)
+                sandbox = self._active_sandboxes.get(target_tid)
+            if sandbox is not None:
+                sandbox.terminate()
             if proc is not None:
                 self._kill_tracked_proc(proc)
                 stdout = json.dumps({"cancelled": True, "target_task_id": target_tid, "pid": proc.pid})
@@ -442,6 +448,7 @@ class ParallelComputePipeline(BaseComputePipeline):
                     timeout=int(args.get("timeout", 120)),
                     task_id=task.task_id,
                     cpu_cores=int(args.get("cpu_cores") or 0),
+                    ram_limit_gb=float(args.get("ram_limit_gb") or 0.0),
                 )
                 result = "python code executed OK" if rc == 0 else f"python exit code: {rc}"
             except Exception as exc:

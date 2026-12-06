@@ -286,6 +286,10 @@ async def ws_master(websocket: WebSocket, channel_id: str) -> None:
     try:
         while True:
             raw = await websocket.receive_text()
+            if raw.startswith(('{"type":"tunnel_z"', '{"type":"tunnel_batch"')):
+                for w_ws in list(_WORKERS.get(channel_id, {}).values()):
+                    await w_ws.send_text(raw)
+                continue
             msg = json.loads(raw)
             mtype = msg.get("type")
             target_id = str(msg.get("node_id") or "")
@@ -336,6 +340,13 @@ async def ws_worker(websocket: WebSocket, channel_id: str, node_id: str = "") ->
     try:
         while True:
             raw = await websocket.receive_text()
+            if raw.startswith(('{"type":"tunnel_z"', '{"type":"tunnel_batch"')):
+                for m_ws in list(_MASTERS.get(channel_id, set())):
+                    try:
+                        await m_ws.send_text(raw)
+                    except Exception:
+                        pass
+                continue
             msg = json.loads(raw)
             mtype = msg.get("type")
 

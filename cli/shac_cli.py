@@ -45,6 +45,8 @@ class SHACCLI:
             "m": self.handle_message,
             "task": self.handle_task,
             "t": self.handle_task,
+            "grid": self.handle_grid,
+            "g": self.handle_grid,
         }
 
     def run(self, arguments=None):
@@ -75,6 +77,45 @@ class SHACCLI:
             return
 
         handler(command_arguments)
+
+    # --------------------------------------------------
+    # COMPUTE GRID VCS (shac grid log/diff/branch/checkout)
+    # --------------------------------------------------
+
+    def handle_grid(self, arguments):
+        from compute_grid.task_vcs import TaskVCS
+        vcs = TaskVCS()
+        if not arguments:
+            print("Usage: shac grid [log|diff|branch|checkout]")
+            return
+        sub = arguments[0]
+        rest = arguments[1:]
+        if sub == "log":
+            branch = rest[0] if rest else None
+            commits = vcs.log(branch=branch)
+            if not commits:
+                print("No Compute Grid task commits yet.")
+                return
+            for c in commits:
+                print(f"{c['hash']} [{c['branch']}] {c['message']} ({c['elapsed_ms']}ms, {c['total_cores']}C)")
+        elif sub == "diff" and len(rest) >= 2:
+            d = vcs.diff(rest[0], rest[1])
+            if not d.get("ok"):
+                print(d.get("error"))
+                return
+            print(f"Diff {d['from']} -> {d['to']} | Cores delta: {d['cores_delta']:+d} | Speedup: {d['speedup']}x ({d['elapsed_ms_a']}ms -> {d['elapsed_ms_b']}ms)")
+            print(d["payload_diff"])
+        elif sub == "branch" and rest:
+            b = vcs.create_branch(rest[0])
+            print(f"Switched to new grid branch '{b}'")
+        elif sub == "checkout" and rest:
+            c = vcs.checkout(rest[0])
+            if not c:
+                print(f"Commit or branch '{rest[0]}' not found.")
+                return
+            print(json.dumps(c, indent=2))
+        else:
+            print("Usage: shac grid [log [branch] | diff <a> <b> | branch <name> | checkout <hash|branch>]")
 
     # --------------------------------------------------
     # CHANNEL

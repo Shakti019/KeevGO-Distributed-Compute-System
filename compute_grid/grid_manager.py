@@ -13,6 +13,8 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional
 
+from compute_grid.task_vcs import TaskVCS
+
 
 class ComputeGridManager:
     """Thread-safe Compute Grid resource pool, lock manager, and shard dispatcher."""
@@ -28,6 +30,7 @@ class ComputeGridManager:
         self._nodes: Dict[str, Dict[str, Any]] = {}
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._task_to_shard: Dict[str, tuple[str, str]] = {}  # task_id -> (job_id, shard_id)
+        self.vcs = TaskVCS()
 
     def sync_active_nodes(self, active_nodes: List[Dict[str, Any]]) -> None:
         failover_dispatches: List[tuple[str, str, str, str, Dict[str, Any]]] = []
@@ -251,7 +254,7 @@ class ComputeGridManager:
         # Dispatch shards concurrently outside lock
         total_shards = len(shards)
         for idx, sh in enumerate(shards):
-            action, args = self._build_shard_task(job_type, payload, idx, total_shards, sh["cores"])
+            action, args = self._build_shard_task(job_type, payload, idx, total_shards, sh["cores"], sh["ram_gb"])
             args["step_id"] = sh["shard_id"]
             tid = self._dispatch_fn(sh["node_id"], action, args)
             with self._lock:
@@ -269,9 +272,10 @@ class ComputeGridManager:
         shard_idx: int,
         total_shards: int,
         cores: int,
+        ram_limit_gb: float = 0.0,
     ) -> tuple[str, Dict[str, Any]]:
         if job_type == "parallel_exec":
-            return "shell.exec", {"command": payload or "hostname && echo SHARD_OK", "cpu_cores": cores}
+            return "shell.exec", {"command": payload or "hostname && echo SHARD_OK", "cpu_cores": cores, "ram_limit_gb": ram_limit_gb}
         if job_type == "map_reduce":
             user_code = payload.strip() or "RESULT = {'shard': SHARD_INDEX, 'sum': sum(i*i for i in range(1, 200000))}"
             wrapped = (
@@ -284,7 +288,7 @@ class ComputeGridManager:
                 "dt = round((time.perf_counter() - t0) * 1000, 1)\n"
                 "print(json.dumps({'shard': SHARD_INDEX, 'elapsed_ms': dt, 'result': locals().get('RESULT', 'ok')}))\n"
             )
-            return "python.exec", {"code": wrapped, "cpu_cores": cores}
+            return "python.exec", {"code": wrapped, "cpu_cores": cores, "ram_limit_gb": ram_limit_gb}
         # Default: Distributed CPU + Memory Compute Benchmark across cores
         bench_code = (
             "import json, math, time, concurrent.futures\n"
@@ -300,7 +304,7 @@ class ComputeGridManager:
             "dt = round((time.perf_counter() - t0) * 1000, 1)\n"
             "print(json.dumps({'cores_used': CORES, 'elapsed_ms': dt, 'ops': CORES * 350000, 'checksum': round(sum(vals), 2)}))\n"
         )
-        return "python.exec", {"code": bench_code, "cpu_cores": cores}
+        return "python.exec", {"code": bench_code, "cpu_cores": cores, "ram_limit_gb": ram_limit_gb}
 
     def handle_task_response(self, resp: Dict[str, Any]) -> bool:
         tid = str(resp.get("task_id") or "")
@@ -335,6 +339,7 @@ class ComputeGridManager:
                 if job["status"] == "running":
                     job["status"] = "completed"
                 job["finished_at"] = time.time()
+                self.vcs.commit_job(job)
         self._emit()
         return True
 
@@ -364,6 +369,7 @@ class ComputeGridManager:
                     if sh.get("task_id"):
                         cancellations.append((sh["node_id"], sh["task_id"]))
                     self._release_node_lock(sh["node_id"], sh["cores"], sh["ram_gb"], job_id)
+            self.vcs.commit_job(job, message=f"stopped {job_id}")
         for nid, tid in cancellations:
             try:
                 self._dispatch_fn(nid, "task.cancel", {"target_task_id": tid})
