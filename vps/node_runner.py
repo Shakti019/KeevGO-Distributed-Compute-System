@@ -60,6 +60,11 @@ from vps.node_bundle import (
     default_bundle_dir,
     request_admin_consent,
 )
+from vps.self_updater import (
+    check_and_apply_update,
+    cleanup_old_binary,
+    derive_relay_http_url,
+)
 
 
 def _fetch_json(url: str, method: str = "GET", body: dict | None = None) -> dict:
@@ -94,6 +99,14 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
     require_approval = bool(bundle_meta.get("require_approval", False))
     approved = not require_approval
     ws_url = f"{relay_ws_url.rstrip('/')}/ws/worker/{bundle_meta['channel_id']}?node_id={node_id}"
+    relay_http_url = derive_relay_http_url(relay_ws_url)
+
+    async def _periodic_update_loop() -> None:
+        while True:
+            await asyncio.sleep(600)
+            await asyncio.to_thread(check_and_apply_update, relay_http_url, None, True)
+
+    update_task = asyncio.create_task(_periodic_update_loop())
 
     while True:
         try:
@@ -191,9 +204,11 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                     if mtype == "task_request":
                         asyncio.create_task(_handle_task_msg(msg))
         except KeyboardInterrupt:
+            update_task.cancel()
             break
         except Exception as exc:
             print(f"{RED}[RECONNECT]{RESET} Relay connection dropped ({exc}); retrying in 4s...", flush=True)
+            await asyncio.to_thread(check_and_apply_update, relay_http_url, None, True)
             await asyncio.sleep(4)
 
 
@@ -477,6 +492,7 @@ def run_daemon() -> int:
 
 
 def main() -> int:
+    cleanup_old_binary()
     _ensure_installed_in_path()
     parser = argparse.ArgumentParser(prog="keevgo", description="KeevGO Global Command-Mode Node CLI")
     sub = parser.add_subparsers(dest="cmd")
@@ -495,6 +511,9 @@ def main() -> int:
     sub.add_parser("daemon", help="Run persistent background KeevGO node daemon")
 
     args = parser.parse_args()
+    relay_url = getattr(args, "relay", None) or os.getenv("KEEVGO_RELAY_URL", DEFAULT_RELAY_URL)
+    if args.cmd in ("connect", "join", "daemon"):
+        check_and_apply_update(relay_url, quiet=(args.cmd == "daemon"))
     if args.cmd == "connect":
         return connect_by_username(
             args.username,

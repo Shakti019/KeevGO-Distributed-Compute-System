@@ -1,0 +1,84 @@
+name: Build & Deploy keevgo.exe to VPS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "vps/**"
+      - "worker/**"
+      - "bootstrap/**"
+      - "requirements*.txt"
+      - ".github/workflows/build-keevgo.yml"
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install CLI build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller psutil Pillow requests websockets
+
+      - name: Build keevgo.exe
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --onefile --name keevgo `
+            --distpath dist_cli --workpath build_cli --specpath build_cli --paths . `
+            --hidden-import vps.self_updater `
+            --hidden-import worker.hardware_inspector `
+            --hidden-import worker.compute_guard `
+            --hidden-import worker.hybrid_executor `
+            --hidden-import worker.os_controller `
+            --hidden-import worker.ai_browser_engine `
+            --hidden-import bootstrap.runtime_worker `
+            --hidden-import bootstrap.remote_control `
+            --hidden-import bootstrap.screen_mirror `
+            --hidden-import websockets `
+            --hidden-import psutil `
+            --exclude-module PyQt6 --exclude-module PyQt5 --exclude-module PySide6 --exclude-module tkinter `
+            vps\node_runner.py
+
+      - name: Generate version.json
+        shell: pwsh
+        run: |
+          $exe = Get-Item "dist_cli\keevgo.exe"
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          $meta = @{
+            sha256   = $hash
+            size     = $exe.Length
+            built_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            commit   = $env:GITHUB_SHA
+            url      = "/dl/keevgo.exe"
+          } | ConvertTo-Json
+          Set-Content -Path "dist_cli\version.json" -Value $meta -Encoding UTF8
+          Get-Content "dist_cli\version.json"
+
+      - name: Deploy keevgo.exe & version.json to VPS
+        shell: pwsh
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if (-not $env:VPS_HOST -or -not $env:VPS_USER -or -not $env:VPS_SSH_KEY) {
+            Write-Error "Missing VPS_HOST, VPS_USER, or VPS_SSH_KEY GitHub Actions secrets."
+            exit 1
+          }
+          $sshDir = "$env:USERPROFILE\.ssh"
+          New-Item -ItemType Directory -Force -Path $sshDir | Out-Null
+          $keyPath = "$sshDir\vps_deploy_key"
+          [System.IO.File]::WriteAllText($keyPath, ($env:VPS_SSH_KEY.Trim() + "`n"), (New-Object System.Text.UTF8Encoding $false))
+
+          scp -i $keyPath -o StrictHostKeyChecking=no "dist_cli\keevgo.exe" "$($env:VPS_USER)@$($env:VPS_HOST):/opt/keevgo-relay/downloads/keevgo.exe.tmp"
+          scp -i $keyPath -o StrictHostKeyChecking=no "dist_cli\version.json" "$($env:VPS_USER)@$($env:VPS_HOST):/opt/keevgo-relay/downloads/version.json.tmp"
+          ssh -i $keyPath -o StrictHostKeyChecking=no "$($env:VPS_USER)@$($env:VPS_HOST)" "chmod 644 /opt/keevgo-relay/downloads/keevgo.exe.tmp /opt/keevgo-relay/downloads/version.json.tmp && mv -f /opt/keevgo-relay/downloads/keevgo.exe.tmp /opt/keevgo-relay/downloads/keevgo.exe && mv -f /opt/keevgo-relay/downloads/version.json.tmp /opt/keevgo-relay/downloads/version.json"
