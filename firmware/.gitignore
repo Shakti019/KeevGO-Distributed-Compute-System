@@ -1,0 +1,5 @@
+target/
+efi_disk/
+node_disk.img
+ovmf_code.fd
+qemu_boot.log
