@@ -12,6 +12,7 @@ from models.catalog import ModelCatalog
 from models.downloader import ModelDownloadWorker
 from skills.skills_manager import SkillsManager
 from vps.master_relay_client import MasterRelayClient
+from compute_grid.grid_manager import ComputeGridManager
 
 
 class WebBridgeAdapter(QObject):
@@ -24,6 +25,7 @@ class WebBridgeAdapter(QObject):
     model_download_json = pyqtSignal(str)
     hardware_snapshot_json = pyqtSignal(str)
     hardware_control_json = pyqtSignal(str)
+    grid_state_json = pyqtSignal(str)
     auth_state_json = pyqtSignal(str)
     open_auth_dialog = pyqtSignal(str)
     auth_completed = pyqtSignal()
@@ -80,6 +82,10 @@ class WebBridgeAdapter(QObject):
             on_log=lambda lvl, msg: self._handle_log_emitted(lvl, msg),
         )
         self.bridge._global_relay = self.global_relay
+        self.compute_grid = ComputeGridManager(
+            dispatch_fn=lambda nid, act, args: self._dispatch_task_any(nid, act, args),
+            on_state_changed=lambda snap: self.grid_state_json.emit(json.dumps(snap)),
+        )
         self._maybe_start_global_relay()
 
         self.bridge.state_updated.connect(self._handle_state_updated)
@@ -101,6 +107,7 @@ class WebBridgeAdapter(QObject):
         merged["active_nodes"] = lan_active + [n for n in g_active if n["id"] not in {x.get("id") for x in lan_active}]
         merged["pending_nodes"] = lan_pending + g_pending
         self._last_state = merged
+        self.compute_grid.sync_active_nodes(merged.get("active_nodes") or [])
         online_ids = {
             str(n.get("id"))
             for n in merged.get("active_nodes", [])
@@ -140,6 +147,7 @@ class WebBridgeAdapter(QObject):
         self.log_json_emitted.emit(json.dumps(payload))
 
     def _handle_task_received(self, resp: Dict[str, Any]):
+        self.compute_grid.handle_task_response(resp)
         tid = str(resp.get("task_id") or "")
         step_id = str(resp.get("step_id") or "")
         action = str(resp.get("action") or "")
@@ -160,6 +168,7 @@ class WebBridgeAdapter(QObject):
             nid = str(resp.get("node_id") or "")
             if isinstance(data, dict) and data.get("cpu"):
                 data["node_id"] = nid
+                self.compute_grid.update_from_hardware_snapshot(nid, data)
                 self.hardware_snapshot_json.emit(json.dumps(data))
             else:
                 err = str(resp.get("stderr") or raw_out or "Worker returned empty hardware telemetry")
@@ -375,6 +384,32 @@ class WebBridgeAdapter(QObject):
         except Exception:
             args = {}
         return self._dispatch_task_any(target, action, args)
+
+    @pyqtSlot(result=str)
+    def get_grid_state(self) -> str:
+        return json.dumps(self.compute_grid.get_snapshot())
+
+    @pyqtSlot(str, str, int, float, bool)
+    def update_grid_allocation(self, node_id: str, pool: str, cores: int, ram_gb: float, gpu_enabled: bool):
+        self.compute_grid.set_node_allocation(
+            node_id,
+            pool=pool if pool in ("active", "standby") else None,
+            allocated_cores=cores if cores > 0 else None,
+            allocated_ram_gb=ram_gb if ram_gb > 0 else None,
+            gpu_enabled=gpu_enabled,
+        )
+
+    @pyqtSlot(str, str, int, bool, result=str)
+    def submit_grid_job(self, job_type: str, payload: str, requested_cores: int, use_gpu: bool) -> str:
+        return json.dumps(self.compute_grid.submit_job(job_type, payload, requested_cores, use_gpu))
+
+    @pyqtSlot(str)
+    def stop_grid_job(self, job_id: str):
+        self.compute_grid.stop_job(job_id)
+
+    @pyqtSlot()
+    def clean_grid_jobs(self):
+        self.compute_grid.clean_all()
 
     @pyqtSlot(str)
     def deploy_device_tab(self, target: str):

@@ -1,6 +1,70 @@
 export type ThemeMode = "light" | "dark";
 
-export type WorkspaceTab = "fleet" | "studio" | "screen" | "models";
+export type WorkspaceTab = "fleet" | "grid" | "studio" | "screen" | "models";
+
+export interface GridNodeAllocation {
+  node_id: string;
+  name: string;
+  addr: string;
+  os: string;
+  pool: "active" | "standby";
+  total_cores: number;
+  allocated_cores: number;
+  locked_cores: number;
+  total_ram_gb: number;
+  allocated_ram_gb: number;
+  locked_ram_gb: number;
+  gpu_count: number;
+  gpu_name: string;
+  gpu_vram_mb: number;
+  gpu_enabled: boolean;
+  gpu_locked: boolean;
+  cpu_used_pct: number;
+  ram_used_pct: number;
+  locked_by_job: string;
+}
+
+export interface GridShardInfo {
+  shard_id: string;
+  node_id: string;
+  node_name: string;
+  cores: number;
+  ram_gb: number;
+  gpu: boolean;
+  status: "running" | "done" | "failed" | "stopped";
+  task_id: string;
+  output: string;
+  elapsed_ms: number;
+}
+
+export interface GridJobInfo {
+  job_id: string;
+  job_type: string;
+  status: "running" | "completed" | "stopped";
+  started_at: number;
+  finished_at: number | null;
+  total_cores: number;
+  total_ram_gb: number;
+  shards: GridShardInfo[];
+}
+
+export interface ComputeGridState {
+  summary: {
+    active_nodes: number;
+    standby_nodes: number;
+    total_cores: number;
+    allocated_cores: number;
+    locked_cores: number;
+    free_cores: number;
+    total_ram_gb: number;
+    allocated_ram_gb: number;
+    locked_ram_gb: number;
+    free_ram_gb: number;
+    total_vram_gb: number;
+  };
+  nodes: GridNodeAllocation[];
+  jobs: GridJobInfo[];
+}
 
 export interface NodeCapabilities {
   os?: string;

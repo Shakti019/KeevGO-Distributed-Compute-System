@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Cpu, LayoutGrid, Lock, LogOut, Monitor, Moon, RefreshCw, ShieldCheck, Sparkles, Sun } from "lucide-react";
+import { Cpu, Layers, LayoutGrid, Lock, LogOut, Monitor, Moon, RefreshCw, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import { keevgoBridge } from "./bridge";
 import { AgentStudioView } from "./components/AgentStudioView";
 import { AuthConsentView } from "./components/AuthConsentView";
+import { ComputeGridView } from "./components/ComputeGridView";
 import { DesktopStatusFooter, ToastStack, type ToastItem } from "./components/DesktopShellChrome";
 import { DeviceInspectorView } from "./components/DeviceInspectorView";
 import { FleetView } from "./components/FleetView";
@@ -13,6 +14,7 @@ import type { ActiveNode, AuthState, LogEntry, SwarmState, ThemeMode, WorkspaceT
 
 const NAV_ITEMS: { id: WorkspaceTab; label: string; icon: typeof LayoutGrid }[] = [
   { id: "fleet", label: "Fleet & Devices", icon: LayoutGrid },
+  { id: "grid", label: "Compute Grid", icon: Layers },
   { id: "studio", label: "Agent Studio", icon: Sparkles },
   { id: "screen", label: "Screen Wall", icon: Monitor },
   { id: "models", label: "Models & Logs", icon: Cpu },
@@ -380,6 +382,10 @@ export function App() {
                 }}
                 onEnterLocalMaster={() => setActiveTab("studio")}
               />
+            )}
+
+            {activeTab === "grid" && (
+              <ComputeGridView theme={theme} onToast={pushToast} />
             )}
 
             {activeTab === "studio" && (

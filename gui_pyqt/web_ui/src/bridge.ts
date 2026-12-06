@@ -1,5 +1,6 @@
 import type {
   AuthState,
+  ComputeGridState,
   HardwareControlResult,
   HardwareSnapshot,
   LogEntry,
@@ -43,6 +44,12 @@ interface QtWebChannelObject {
   agent_event_json?: { connect: (cb: (jsonStr: string) => void) => void };
   model_download_json?: { connect: (cb: (jsonStr: string) => void) => void };
   hardware_snapshot_json?: { connect: (cb: (jsonStr: string) => void) => void };
+  grid_state_json?: { connect: (cb: (jsonStr: string) => void) => void };
+  get_grid_state?: (cb: (jsonStr: string) => void) => void;
+  update_grid_allocation?: (nodeId: string, pool: string, cores: number, ramGb: number, gpuEnabled: boolean) => void;
+  submit_grid_job?: (jobType: string, payload: string, requestedCores: number, useGpu: boolean, cb: (jsonStr: string) => void) => void;
+  stop_grid_job?: (jobId: string) => void;
+  clean_grid_jobs?: () => void;
   hardware_control_json?: { connect: (cb: (jsonStr: string) => void) => void };
   auth_state_json?: { connect: (cb: (jsonStr: string) => void) => void };
   get_initial_state?: (cb: (jsonStr: string) => void) => void;
@@ -206,6 +213,15 @@ class KeevGOClientBridge {
           }
         });
 
+        obj.grid_state_json?.connect((raw) => {
+          try {
+            const parsed = JSON.parse(raw) as ComputeGridState;
+            this.gridListeners.forEach((fn) => fn(parsed));
+          } catch {
+            // ignore
+          }
+        });
+
         obj.get_initial_state?.((raw) => {
           try {
             const parsed = JSON.parse(raw) as SwarmState;
@@ -258,6 +274,57 @@ class KeevGOClientBridge {
   onHardwareSnapshot(cb: HardwareListener) {
     this.hardwareListeners.add(cb);
     return () => this.hardwareListeners.delete(cb);
+  }
+
+  private gridListeners = new Set<(grid: ComputeGridState) => void>();
+
+  onGridState(cb: (grid: ComputeGridState) => void) {
+    this.gridListeners.add(cb);
+    return () => this.gridListeners.delete(cb);
+  }
+
+  getGridState(): Promise<ComputeGridState | null> {
+    return new Promise((resolve) => {
+      if (this.qtObj?.get_grid_state) {
+        this.qtObj.get_grid_state((raw) => {
+          try {
+            resolve(JSON.parse(raw) as ComputeGridState);
+          } catch {
+            resolve(null);
+          }
+        });
+        return;
+      }
+      resolve(null);
+    });
+  }
+
+  updateGridAllocation(nodeId: string, pool: "active" | "standby", cores: number, ramGb: number, gpuEnabled: boolean) {
+    this.qtObj?.update_grid_allocation?.(nodeId, pool, cores, ramGb, gpuEnabled);
+  }
+
+  submitGridJob(jobType: string, payload: string, requestedCores: number, useGpu: boolean): Promise<{ ok: boolean; error?: string; job_id?: string }> {
+    return new Promise((resolve) => {
+      if (this.qtObj?.submit_grid_job) {
+        this.qtObj.submit_grid_job(jobType, payload, requestedCores, useGpu, (raw) => {
+          try {
+            resolve(JSON.parse(raw));
+          } catch {
+            resolve({ ok: false, error: "Invalid response" });
+          }
+        });
+        return;
+      }
+      resolve({ ok: false, error: "Compute Grid bridge unavailable" });
+    });
+  }
+
+  stopGridJob(jobId: string) {
+    this.qtObj?.stop_grid_job?.(jobId);
+  }
+
+  cleanGridJobs() {
+    this.qtObj?.clean_grid_jobs?.();
   }
 
   onHardwareControl(cb: HardwareCtrlListener) {
