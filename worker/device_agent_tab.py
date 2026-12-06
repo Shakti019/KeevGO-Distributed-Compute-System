@@ -1,8 +1,8 @@
-"""KeevGO Device Agent Floating Tab — White Glassmorphism HUD.
+"""KeevGO Device Agent Floating Tab — Exact KeevGO White Glassmorphism HUD.
 
-Thread-safe pywebview Edge WebView2 HUD (no cross-thread WinForms calls)
-featuring White Theme Glassmorphism, live CPU/RAM/GPU/Disk telemetry,
-smooth dual-line SVG sparkline, control icons, and Close (×) button.
+Single-instance, zero-console detached WebView2 HUD (520x356) matching
+KeevGO's `.keevgo-ambient-light` design system with real CPU/RAM/GPU/Disk
+telemetry, smooth SVG area+line graph, crisp SVG icons, and Close (×) button.
 """
 
 from __future__ import annotations
@@ -68,97 +68,105 @@ _FLOATING_TAB_HTML = """<!DOCTYPE html>
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
   html, body {
     width: 100%; height: 100%;
-    background: #eef4fb;
-    color: #0f172a;
-    font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #fafafa;
+    color: #18181b;
+    font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
     overflow: hidden;
+    -webkit-font-smoothing: antialiased;
   }
   .shell {
     width: 100%; height: 100%;
-    padding: 13px 14px;
-    background:
-      radial-gradient(circle at 12% 8%, rgba(56, 189, 248, 0.20), transparent 48%),
-      radial-gradient(circle at 88% 92%, rgba(16, 185, 129, 0.18), transparent 48%),
-      linear-gradient(145deg, rgba(255, 255, 255, 0.94), rgba(241, 246, 253, 0.90));
-    border: 1px solid rgba(15, 23, 42, 0.10);
-    border-radius: 14px;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.9);
-    display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+    padding: 16px 18px;
+    background-color: #fafafa;
+    background-image:
+      radial-gradient(circle at 0% 20%, rgba(167, 243, 208, 0.28) 0%, transparent 42%),
+      radial-gradient(circle at 100% 15%, rgba(191, 219, 254, 0.30) 0%, transparent 42%);
+    border: 1px solid rgba(24, 24, 27, 0.10);
+    border-radius: 16px;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
   }
   .topbar {
     display: flex; align-items: center; justify-content: space-between;
     -webkit-app-region: drag; cursor: move;
   }
-  .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .logo-badge {
-    width: 26px; height: 26px; border-radius: 8px;
-    background: linear-gradient(135deg, #0284c7, #10b981);
-    color: #ffffff; font-size: 12px; font-weight: 800;
+    width: 32px; height: 32px; border-radius: 10px;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(24, 24, 27, 0.09);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
     display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-    box-shadow: 0 3px 10px rgba(2, 132, 199, 0.25);
   }
   .title-wrap { min-width: 0; }
-  .title { font-size: 12.5px; font-weight: 700; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sub { font-size: 10px; color: #64748b; display: flex; align-items: center; gap: 5px; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: #10b981; box-shadow: 0 0 6px rgba(16,185,129,0.7); display: inline-block; }
-  .dot.paused { background: #f59e0b; box-shadow: 0 0 6px rgba(245,158,11,0.7); }
-  .win-ctrls { display: flex; align-items: center; gap: 5px; -webkit-app-region: no-drag; }
+  .title { font-size: 14px; font-weight: 700; color: #09090b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.2px; }
+  .sub { font-size: 11px; color: #71717a; display: flex; align-items: center; gap: 6px; margin-top: 1px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px rgba(16,185,129,0.65); display: inline-block; }
+  .dot.paused { background: #f59e0b; box-shadow: 0 0 8px rgba(245,158,11,0.65); }
+  .win-ctrls { display: flex; align-items: center; gap: 6px; -webkit-app-region: no-drag; }
   .pill {
-    font-size: 9.5px; font-weight: 700; padding: 3px 8px; border-radius: 999px;
-    background: rgba(16,185,129,0.14); color: #047857; border: 1px solid rgba(16,185,129,0.32);
+    font-size: 10px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+    background: rgba(16,185,129,0.12); color: #059669; border: 1px solid rgba(16,185,129,0.28);
+    letter-spacing: 0.3px;
   }
-  .pill.paused { background: rgba(245,158,11,0.15); color: #b45309; border-color: rgba(245,158,11,0.35); }
+  .pill.paused { background: rgba(245,158,11,0.12); color: #d97706; border-color: rgba(245,158,11,0.3); }
   .icon-btn {
-    width: 24px; height: 24px; border-radius: 7px;
-    border: 1px solid rgba(15,23,42,0.10);
+    width: 28px; height: 28px; border-radius: 8px;
+    border: 1px solid rgba(24,24,27,0.08);
     background: rgba(255,255,255,0.75);
-    color: #475569; font-size: 12px; line-height: 1;
-    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    color: #52525b; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
     transition: all 0.15s;
   }
-  .icon-btn:hover { background: #ffffff; color: #0f172a; border-color: rgba(15,23,42,0.22); }
+  .icon-btn:hover { background: #ffffff; color: #09090b; border-color: rgba(24,24,27,0.2); }
   .icon-btn.close:hover { background: #fee2e2; border-color: #fca5a5; color: #dc2626; }
-  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+
+  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
   .stat-card {
     background: rgba(255, 255, 255, 0.72);
-    backdrop-filter: blur(10px);
-    border: 1px solid rgba(15, 23, 42, 0.08);
-    border-radius: 9px; padding: 6px 8px;
-    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+    backdrop-filter: blur(14px);
+    border: 1px solid rgba(24, 24, 27, 0.08);
+    border-radius: 12px; padding: 10px 11px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
   }
-  .s-lbl { font-size: 9.5px; color: #64748b; display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
-  .s-val { font-size: 13.5px; font-weight: 800; color: #0f172a; margin-top: 2px; }
-  .s-sub { font-size: 9px; color: #64748b; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .s-val.cpu { color: #0284c7; }
-  .s-val.ram { color: #059669; }
-  .s-val.gpu { color: #7c3aed; }
-  .s-val.disk { color: #d97706; }
+  .s-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+  .s-lbl { font-size: 10.5px; color: #71717a; font-weight: 600; display: flex; align-items: center; gap: 5px; }
+  .s-meta { font-size: 9.5px; color: #a1a1aa; font-weight: 600; }
+  .s-val { font-size: 18px; font-weight: 800; color: #09090b; letter-spacing: -0.4px; }
+  .s-sub { font-size: 10px; color: #71717a; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cpu-c { color: #0284c7; }
+  .ram-c { color: #059669; }
+  .gpu-c { color: #7c3aed; }
+  .disk-c { color: #d97706; }
+
   .chart-card {
     background: rgba(255, 255, 255, 0.75);
-    border: 1px solid rgba(15, 23, 42, 0.08);
-    border-radius: 9px; padding: 5px 8px; height: 50px;
-    position: relative;
+    backdrop-filter: blur(14px);
+    border: 1px solid rgba(24, 24, 27, 0.08);
+    border-radius: 12px; padding: 10px 12px; height: 104px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
   }
-  .legend {
-    position: absolute; top: 4px; right: 8px;
-    font-size: 9px; color: #64748b; display: flex; gap: 8px;
-  }
-  .legend span { display: flex; align-items: center; gap: 3px; }
-  .legend i { width: 7px; height: 2px; display: inline-block; border-radius: 2px; }
-  svg { width: 100%; height: 100%; display: block; }
-  .actions { display: flex; gap: 6px; -webkit-app-region: no-drag; }
+  .chart-hdr { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; font-weight: 600; color: #52525b; }
+  .legend { display: flex; gap: 12px; font-size: 10px; color: #71717a; }
+  .legend span { display: flex; align-items: center; gap: 5px; }
+  .legend i { width: 8px; height: 3px; border-radius: 2px; display: inline-block; }
+  .svg-wrap { flex: 1; margin-top: 6px; }
+  svg.chart { width: 100%; height: 100%; display: block; }
+
+  .actions { display: flex; gap: 8px; -webkit-app-region: no-drag; }
   .btn {
-    flex: 1; height: 30px;
-    border: 1px solid rgba(15, 23, 42, 0.10);
-    background: rgba(255, 255, 255, 0.85); color: #1e293b;
-    border-radius: 8px; font-size: 11px; font-weight: 600;
+    flex: 1; height: 36px;
+    border: 1px solid rgba(24, 24, 27, 0.09);
+    background: rgba(255, 255, 255, 0.84); color: #18181b;
+    border-radius: 10px; font-size: 12px; font-weight: 600;
     cursor: pointer; transition: all 0.15s;
-    display: flex; align-items: center; justify-content: center; gap: 5px;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
   }
-  .btn:hover { background: #ffffff; border-color: rgba(15, 23, 42, 0.22); transform: translateY(-0.5px); }
-  .btn.browser { background: rgba(14, 165, 233, 0.12); border-color: rgba(2, 132, 199, 0.30); color: #0369a1; }
-  .btn.browser:hover { background: rgba(14, 165, 233, 0.20); }
-  .btn.danger { color: #dc2626; background: rgba(254, 226, 226, 0.55); border-color: rgba(239, 68, 68, 0.25); }
+  .btn:hover { background: #ffffff; border-color: rgba(24, 24, 27, 0.22); transform: translateY(-0.5px); }
+  .btn.browser { background: rgba(14, 165, 233, 0.10); border-color: rgba(2, 132, 199, 0.26); color: #0369a1; }
+  .btn.browser:hover { background: rgba(14, 165, 233, 0.18); }
+  .btn.danger { color: #dc2626; background: rgba(254, 226, 226, 0.55); border-color: rgba(239, 68, 68, 0.24); }
   .btn.danger:hover { background: rgba(254, 202, 202, 0.85); }
 </style>
 </head>
@@ -166,7 +174,9 @@ _FLOATING_TAB_HTML = """<!DOCTYPE html>
 <div class="shell">
   <div class="topbar">
     <div class="brand">
-      <div class="logo-badge">K</div>
+      <div class="logo-badge">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"/><line x1="12" y1="22" x2="12" y2="15.5"/><polyline points="22 8.5 12 15.5 2 8.5"/></svg>
+      </div>
       <div class="title-wrap">
         <div class="title" id="nodeName">KeevGO Node</div>
         <div class="sub"><span id="dot" class="dot"></span><span id="endpointText">Global Relay</span></div>
@@ -174,57 +184,88 @@ _FLOATING_TAB_HTML = """<!DOCTYPE html>
     </div>
     <div class="win-ctrls">
       <div id="statusPill" class="pill">ACTIVE</div>
-      <button class="icon-btn" title="Minimize" onclick="minimizeTab()">&#8211;</button>
-      <button class="icon-btn close" title="Close HUD" onclick="closeTab()">&#10005;</button>
+      <button class="icon-btn" title="Minimize" onclick="minimizeTab()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+      <button class="icon-btn close" title="Close HUD" onclick="closeTab()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
   </div>
 
   <div class="stats-grid">
     <div class="stat-card">
-      <div class="s-lbl"><span>&#9889; CPU</span><span id="coresTxt">--</span></div>
-      <div class="s-val cpu" id="cpuVal">0.0%</div>
+      <div class="s-hdr">
+        <span class="s-lbl"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2.2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>CPU</span>
+        <span class="s-meta" id="coresTxt">--</span>
+      </div>
+      <div class="s-val cpu-c" id="cpuVal">0.0%</div>
       <div class="s-sub" id="freqTxt">-- MHz</div>
     </div>
     <div class="stat-card">
-      <div class="s-lbl"><span>&#128190; RAM</span></div>
-      <div class="s-val ram" id="ramVal">0.0%</div>
+      <div class="s-hdr">
+        <span class="s-lbl"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2"><path d="M6 19v-3M10 19v-3M14 19v-3M18 19v-3M4 8h16v8H4z"/></svg>RAM</span>
+      </div>
+      <div class="s-val ram-c" id="ramVal">0.0%</div>
       <div class="s-sub" id="memInfo">-- / -- GB</div>
     </div>
     <div class="stat-card">
-      <div class="s-lbl"><span>&#127918; GPU</span></div>
-      <div class="s-val gpu" id="gpuVal">--</div>
+      <div class="s-hdr">
+        <span class="s-lbl"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>GPU</span>
+      </div>
+      <div class="s-val gpu-c" id="gpuVal">--</div>
       <div class="s-sub" id="gpuTemp">--</div>
     </div>
     <div class="stat-card">
-      <div class="s-lbl"><span>&#128436; DISK</span></div>
-      <div class="s-val disk" id="diskVal">0%</div>
+      <div class="s-hdr">
+        <span class="s-lbl"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2.2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>DISK</span>
+      </div>
+      <div class="s-val disk-c" id="diskVal">0%</div>
       <div class="s-sub" id="diskInfo">-- free</div>
     </div>
   </div>
 
   <div class="chart-card">
-    <div class="legend">
-      <span><i style="background:#0284c7;"></i>CPU</span>
-      <span><i style="background:#059669;"></i>RAM</span>
+    <div class="chart-hdr">
+      <span>Live Telemetry Stream (1s)</span>
+      <div class="legend">
+        <span><i style="background:#0284c7;"></i>CPU %</span>
+        <span><i style="background:#059669;"></i>RAM %</span>
+      </div>
     </div>
-    <svg viewBox="0 0 360 38" preserveAspectRatio="none">
-      <polyline id="cpuLine" fill="none" stroke="#0284c7" stroke-width="2.1" stroke-linecap="round" points="0,35 360,35" />
-      <polyline id="ramLine" fill="none" stroke="#059669" stroke-width="1.6" points="0,35 360,35" />
-    </svg>
+    <div class="svg-wrap">
+      <svg class="chart" viewBox="0 0 460 64" preserveAspectRatio="none">
+        <line x1="0" y1="16" x2="460" y2="16" stroke="rgba(24,24,27,0.06)" stroke-dasharray="3 3" />
+        <line x1="0" y1="32" x2="460" y2="32" stroke="rgba(24,24,27,0.06)" stroke-dasharray="3 3" />
+        <line x1="0" y1="48" x2="460" y2="48" stroke="rgba(24,24,27,0.06)" stroke-dasharray="3 3" />
+        <polygon id="cpuArea" fill="rgba(2,132,199,0.10)" points="0,60 460,60" />
+        <polyline id="cpuLine" fill="none" stroke="#0284c7" stroke-width="2.2" stroke-linecap="round" points="0,60 460,60" />
+        <polyline id="ramLine" fill="none" stroke="#059669" stroke-width="1.8" stroke-linecap="round" points="0,60 460,60" />
+      </svg>
+    </div>
   </div>
 
   <div class="actions">
-    <button class="btn" id="btnToggle" onclick="toggleControl()">&#9208; Pause</button>
-    <button class="btn browser" onclick="openBrowser()">&#127760; AI Browser</button>
-    <button class="btn danger" onclick="disconnectNode()">&#9211; Disconnect</button>
+    <button class="btn" id="btnToggle" onclick="toggleControl()">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+      <span>Pause Control</span>
+    </button>
+    <button class="btn browser" onclick="openBrowser()">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+      <span>AI Browser</span>
+    </button>
+    <button class="btn danger" onclick="disconnectNode()">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+      <span>Disconnect</span>
+    </button>
   </div>
 </div>
 
 <script>
   function toPoints(arr) {
-    if (!arr || arr.length < 2) return "0,35 360,35";
-    const step = 360 / (arr.length - 1);
-    return arr.map((v, i) => `${(i * step).toFixed(1)},${(35 - (Math.min(100, Math.max(0, v)) * 0.30)).toFixed(1)}`).join(" ");
+    if (!arr || arr.length < 2) return "0,60 460,60";
+    const step = 460 / (arr.length - 1);
+    return arr.map((v, i) => `${(i * step).toFixed(1)},${(60 - (Math.min(100, Math.max(0, v)) * 0.54)).toFixed(1)}`).join(" ");
   }
 
   async function refresh() {
@@ -241,21 +282,24 @@ _FLOATING_TAB_HTML = """<!DOCTYPE html>
       document.getElementById("coresTxt").textContent = s.cores + "C";
       document.getElementById("freqTxt").textContent = s.cpu_mhz ? (s.cpu_mhz + " MHz") : "Live";
       document.getElementById("ramVal").textContent = s.ram.toFixed(1) + "%";
-      document.getElementById("memInfo").textContent = s.ram_used + "/" + s.ram_total + " GB";
+      document.getElementById("memInfo").textContent = s.ram_used + " / " + s.ram_total + " GB";
       document.getElementById("gpuVal").textContent = s.gpu_pct !== null ? (s.gpu_pct + "%") : "N/A";
-      document.getElementById("gpuTemp").textContent = s.gpu_temp !== null ? (s.gpu_temp + "°C") : (s.gpu_name || "Integrated");
+      document.getElementById("gpuTemp").textContent = s.gpu_temp !== null ? (s.gpu_temp + "°C · " + (s.gpu_name || "GPU")) : (s.gpu_name || "Integrated");
       document.getElementById("diskVal").textContent = Math.round(s.disk_pct || 0) + "%";
       document.getElementById("diskInfo").textContent = s.disk_free + " GB free";
-      document.getElementById("cpuLine").setAttribute("points", toPoints(s.cpu_hist));
+
+      const cpuPts = toPoints(s.cpu_hist);
+      document.getElementById("cpuLine").setAttribute("points", cpuPts);
+      document.getElementById("cpuArea").setAttribute("points", `0,60 ${cpuPts} 460,60`);
       document.getElementById("ramLine").setAttribute("points", toPoints(s.ram_hist));
 
       const pill = document.getElementById("statusPill");
       const dot = document.getElementById("dot");
-      const btn = document.getElementById("btnToggle");
+      const btn = document.getElementById("btnToggle").querySelector("span");
       if (s.full_control) {
-        pill.textContent = "ACTIVE"; pill.classList.remove("paused"); dot.classList.remove("paused"); btn.innerHTML = "&#9208; Pause";
+        pill.textContent = "ACTIVE"; pill.classList.remove("paused"); dot.classList.remove("paused"); btn.textContent = "Pause Control";
       } else {
-        pill.textContent = "PAUSED"; pill.classList.add("paused"); dot.classList.add("paused"); btn.innerHTML = "&#9654; Resume";
+        pill.textContent = "PAUSED"; pill.classList.add("paused"); dot.classList.add("paused"); btn.textContent = "Resume Control";
       }
     } catch (e) {}
   }
@@ -281,8 +325,8 @@ class _FloatingTabAPI:
         self.endpoint = endpoint
         self.state_file = state_file
         self._window = None
-        self._cpu_hist: Deque[float] = deque([0.0] * 24, maxlen=24)
-        self._ram_hist: Deque[float] = deque([0.0] * 24, maxlen=24)
+        self._cpu_hist: Deque[float] = deque([0.0] * 30, maxlen=30)
+        self._ram_hist: Deque[float] = deque([0.0] * 30, maxlen=30)
         self._psutil = None
         self._cpu_primed = False
         self._gpu_cache: tuple[float, Optional[int], Optional[int], str] = (0.0, None, None, "")
@@ -310,7 +354,7 @@ class _FloatingTabAPI:
                     if len(parts) >= 3:
                         pct = int(float(parts[0]))
                         temp = int(float(parts[1]))
-                        name = parts[2][:16]
+                        name = parts[2].replace("NVIDIA GeForce ", "")[:14]
             except Exception:
                 pass
         self._gpu_cache = (now, pct, temp, name)
@@ -373,17 +417,12 @@ class _FloatingTabAPI:
         return new_val
 
     def launch_browser(self) -> None:
+        from vps.instance_lock import spawn_detached_no_window
         if getattr(sys, "frozen", False):
             cmd = [sys.executable, "run-app", "ai_browser", self.endpoint, self.state_file]
         else:
             cmd = [sys.executable, os.path.join(_THIS_DIR, "ai_browser.py"), self.endpoint, self.state_file]
-        env = dict(os.environ)
-        env.pop("_MEIPASS2", None)
-        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-        kwargs: Dict[str, object] = {"env": env}
-        if os.name == "nt":
-            kwargs["creationflags"] = 0x00000200 | 0x00000008
-        subprocess.Popen(cmd, **kwargs)  # type: ignore[arg-type]
+        spawn_detached_no_window(cmd)
 
     def minimize(self) -> None:
         if self._window is not None:
@@ -405,6 +444,9 @@ class _FloatingTabAPI:
 
 
 def run_device_tab(endpoint: str = "Global Relay", state_file: Optional[str] = None) -> int:
+    from vps.instance_lock import acquire_single_instance
+    acquire_single_instance("device_agent", replace=True)
+
     resolved_state = state_file or os.path.join(os.path.expanduser("~"), ".keevgo", "control_state.json")
     if not os.path.isfile(resolved_state):
         write_control_state(resolved_state, True, node_name=platform.node(), disconnect=False)
@@ -423,13 +465,13 @@ def run_device_tab(endpoint: str = "Global Relay", state_file: Optional[str] = N
         "KeevGO Node HUD",
         html=_FLOATING_TAB_HTML,
         js_api=api,
-        width=428,
-        height=260,
+        width=520,
+        height=356,
         frameless=True,
         on_top=True,
         easy_drag=True,
         resizable=False,
-        background_color="#eef4fb",
+        background_color="#fafafa",
     )
     api._window = win
     webview.start()

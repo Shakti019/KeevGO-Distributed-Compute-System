@@ -125,10 +125,10 @@ _BROWSER_UI_HTML = """<!DOCTYPE html>
   }
   .app {
     display: flex; flex-direction: column; width: 100%; height: 100%;
-    background:
-      radial-gradient(circle at 10% 10%, rgba(56,189,248,0.18), transparent 45%),
-      radial-gradient(circle at 90% 85%, rgba(16,185,129,0.15), transparent 45%),
-      linear-gradient(155deg, #f8fbff, #eaf1fa);
+    background-color: #fafafa;
+    background-image:
+      radial-gradient(circle at 0% 20%, rgba(167, 243, 208, 0.24) 0%, transparent 40%),
+      radial-gradient(circle at 100% 15%, rgba(191, 219, 254, 0.26) 0%, transparent 40%);
   }
   .topbar {
     height: 58px; padding: 0 18px;
@@ -490,6 +490,8 @@ class _BrowserAPI:
 
 
 def run_ai_browser(endpoint: str = "Global Relay", state_file: Optional[str] = None) -> int:
+    from vps.instance_lock import acquire_single_instance
+    acquire_single_instance("ai_browser", replace=True)
     resolved_state = state_file or os.path.join(os.path.expanduser("~"), ".keevgo", "control_state.json")
     try:
         import webview  # type: ignore

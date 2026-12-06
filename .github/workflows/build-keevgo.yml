@@ -35,6 +35,7 @@ jobs:
           python -m PyInstaller --noconfirm --onefile --name keevgo `
             --distpath dist_cli --workpath build_cli --specpath build_cli --paths . `
             --hidden-import vps.self_updater `
+            --hidden-import vps.instance_lock `
             --hidden-import webview `
             --hidden-import mss `
             --hidden-import worker.device_agent_tab `

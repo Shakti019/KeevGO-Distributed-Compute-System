@@ -545,6 +545,8 @@ def _spawn_background_daemon(permanent: bool = True) -> int:
 
 
 def run_daemon() -> int:
+    from vps.instance_lock import acquire_single_instance
+    acquire_single_instance("daemon", replace=True)
     log_path = default_bundle_dir() / "daemon.log"
     try:
         log_fh = open(log_path, "a", encoding="utf-8", buffering=1)

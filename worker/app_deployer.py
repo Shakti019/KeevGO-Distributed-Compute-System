@@ -105,12 +105,7 @@ class AppBundleReceiver:
                 raise FileNotFoundError(f"Deployed app not found: {target_path}")
             cmd = [sys.executable, target_path] + args_list
 
-        env = dict(os.environ)
-        env.pop("_MEIPASS2", None)
-        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-        kwargs: Dict[str, Any] = {"cwd": app_dir, "env": env}
-        if os.name == "nt":
-            flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-            kwargs["creationflags"] = flags
-        proc = subprocess.Popen(cmd, **kwargs)
-        return int(proc.pid)
+        from vps.instance_lock import is_role_running, spawn_detached_no_window
+        if app_name == "device_agent" and is_role_running("device_agent"):
+            return 0
+        return spawn_detached_no_window(cmd, cwd=app_dir)
