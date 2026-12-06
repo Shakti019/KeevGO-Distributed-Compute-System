@@ -61,6 +61,7 @@ pub fn describe_class(class_code: u8, subclass: u8) -> &'static str {
         (0x02, 0x00) => "Ethernet NIC",
         (0x02, 0x80) => "Wireless NIC",
         (0x03, _) => "Display / GPU",
+        (0x04, 0x03) => "HDA Audio Controller",
         (0x06, 0x00) => "Host Bridge",
         (0x06, _) => "PCI Bridge",
         (0x0C, 0x03) => "USB Controller",

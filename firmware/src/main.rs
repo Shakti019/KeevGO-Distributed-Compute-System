@@ -20,14 +20,19 @@ fn main() -> Status {
     println!("  Adaptive Any-PC Hardware Layer + AEAD Security");
     println!("============================================================");
 
-    // 1. CPU & SIMD capabilities
+    // 1. CPU, SIMD & Thermal/Power/Clock MSRs
     let cpu = hw::cpu::probe_cpu();
+    let msr = hw::cpu::probe_cpu_msrs(&cpu);
     let vendor_str = str::from_utf8(&cpu.vendor).unwrap_or("Unknown");
     let brand_str = str::from_utf8(&cpu.brand[..cpu.brand_len]).unwrap_or("x86_64 CPU");
     println!("[CPU]  Vendor={} | Brand={}", vendor_str, brand_str);
     println!(
-        "[CPU]  Cores={} | AES-NI={} AVX2={} RDRAND={} x2APIC={}",
-        cpu.logical_cpus, cpu.has_aes_ni, cpu.has_avx2, cpu.has_rdrand, cpu.has_x2apic
+        "[CPU]  Cores={} | AES-NI={} AVX2={} RDRAND={} x2APIC={} | Hypervisor={}",
+        cpu.logical_cpus, cpu.has_aes_ni, cpu.has_avx2, cpu.has_rdrand, cpu.has_x2apic, cpu.is_hypervisor
+    );
+    println!(
+        "[MSR]  Supported={} | TempC={:?} | Throttling={} | PkgEnergyUJ={:?} | PerfRatio={:?} | Turbo={}",
+        msr.msr_supported, msr.temp_c, msr.thermal_throttling, msr.pkg_energy_uj, msr.perf_ratio, msr.turbo_enabled
     );
 
     // 2. Physical Memory Map
@@ -74,21 +79,83 @@ fn main() -> Status {
         );
     }
 
-    // 5. NVMe MMIO + Universal UEFI BlockIO Storage
-    let nvme = hw::nvme::probe_nvme(&devs[..n_devs]);
+    // 5. Hardware RDRAND, TPM 2.0 CRB, ChaCha20-Poly1305 AEAD & Ed25519 Verification
+    let sec = hw::crypto_tpm::probe_security_and_hash(&cpu.brand[..cpu.brand_len]);
     println!(
-        "[DISK] NVMe={} (BAR0=0x{:x}, v{}.{}, Ready={}) | BlockDevs={} | Total={} MB | RawReadOK={}",
+        "[SEC]  RDRAND={} | TPM2={} (CRB={}, RNG={}, 0x{:08x}) | AEAD={} | Ed25519={}",
+        sec.rdrand_ok,
+        sec.tpm2_present,
+        sec.tpm2_crb_ready,
+        sec.tpm2_hw_rng_ok,
+        sec.tpm2_vid_did,
+        sec.aead_verified,
+        sec.ed25519_verified
+    );
+    print_hex_id(&sec.node_hash);
+
+    // 6. NVMe MMIO, DMA Queues, Encrypted Block & Universal UEFI BlockIO Storage
+    let nvme = hw::nvme::probe_nvme(&devs[..n_devs], &sec.node_hash);
+    println!(
+        "[DISK] NVMe={} (BAR0=0x{:x}, v{}.{}, Ready={}, DMA_Q={}, DSTRD={}B) | BlockDevs={} | Total={} MB | RawReadOK={} | EncBlockOK={}",
         nvme.present,
         nvme.bar0_phys,
         nvme.version_major,
         nvme.version_minor,
         nvme.ready,
+        nvme.dma_queues_allocated,
+        nvme.doorbell_stride_bytes,
         nvme.block_devices,
         nvme.total_storage_mb,
-        nvme.raw_read_ok
+        nvme.raw_read_ok,
+        nvme.encrypted_block_ok
     );
 
-    // 6. Display Framebuffer (GOP) & Input HID
+    // 7. SMBus/I2C & Embedded Controller (EC) Sensors
+    let sens = hw::sensors::probe_all_sensors(acpi.ec_present, &devs[..n_devs]);
+    println!(
+        "[SENS] EC_Active={} (Bat={:?}%, mAh={:?}, AC={:?}, Fan={:?}%/{:?}RPM, Board={:?}C, VRM={:?}C, LidClosed={:?}) | SMBus={} (IO=0x{:x}, Addrs={}, Temp={:?}C, ALS={}, SmartBat={})",
+        sens.ec.ec_active,
+        sens.ec.battery_pct,
+        sens.ec.battery_mah,
+        sens.ec.ac_online,
+        sens.ec.fan_pwm_pct,
+        sens.ec.fan_rpm,
+        sens.ec.board_temp_c,
+        sens.ec.vrm_temp_c,
+        sens.ec.lid_closed,
+        sens.smbus.controller_found,
+        sens.smbus.io_base,
+        sens.smbus.responding_addrs,
+        sens.smbus.thermistor_temp_c,
+        sens.smbus.als_detected,
+        sens.smbus.smart_battery_detected
+    );
+
+    // 8. Hardware-Specific Peripherals (GPU, Wi-Fi, USB xHCI, HDA Audio)
+    let periph = hw::peripherals::probe_peripherals(&devs[..n_devs]);
+    println!(
+        "[PERI] GPU={} ({} {:04x}:{:04x}, BAR0=0x{:x}, Compute={}) | WiFi={} ({} {:04x}:{:04x}) | xHCI={} (v{:04x}, Ports={}, Slots={}) | HDA={} (v{}.{}, Codecs=0x{:x})",
+        periph.gpu.present,
+        hw::peripherals::gpu::vendor_label(periph.gpu.vendor),
+        periph.gpu.vendor_id,
+        periph.gpu.device_id,
+        periph.gpu.bar0_mmio,
+        periph.gpu.compute_capable,
+        periph.wifi.present,
+        periph.wifi.vendor_name,
+        periph.wifi.vendor_id,
+        periph.wifi.device_id,
+        periph.usb_audio.xhci_present,
+        periph.usb_audio.xhci_version,
+        periph.usb_audio.xhci_max_ports,
+        periph.usb_audio.xhci_max_slots,
+        periph.usb_audio.hda_present,
+        periph.usb_audio.hda_version_maj,
+        periph.usb_audio.hda_version_min,
+        periph.usb_audio.hda_codec_mask
+    );
+
+    // 9. Display Framebuffer (GOP) & Input HID
     let disp = hw::display::probe_display();
     let inp = hw::input::probe_input();
     println!(
@@ -96,14 +163,6 @@ fn main() -> Status {
         disp.present, disp.width, disp.height, disp.stride, disp.fb_base, disp.fb_size_kb,
         disp.sample_hash, disp.sampled_bytes, inp.keyboard_ready, inp.pointer_ready
     );
-
-    // 7. Hardware RDRAND, TPM 2.0 & ChaCha20-Poly1305 AEAD Self-Test
-    let sec = hw::crypto_tpm::probe_security_and_hash(&cpu.brand[..cpu.brand_len]);
-    println!(
-        "[SEC]  RDRAND={} | TPM2={} (0x{:08x}) | ChaCha20-Poly1305={}",
-        sec.rdrand_ok, sec.tpm2_present, sec.tpm2_vid_did, sec.aead_verified
-    );
-    print_hex_id(&sec.node_hash);
 
     // 8. Multi-Core Bare-Metal CPU Compute Kernel (UEFI MpServices + RDTSC)
     let bench = compute::run_bare_metal_compute(250_000);
