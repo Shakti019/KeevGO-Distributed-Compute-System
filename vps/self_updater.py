@@ -142,5 +142,6 @@ def check_and_apply_update(
             env=env,
         )
     else:
-        subprocess.Popen([str(exe_path), *args], env=env)
+        rc = subprocess.call([str(exe_path), *args], env=env)
+        os._exit(rc)
     os._exit(0)
