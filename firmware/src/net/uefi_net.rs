@@ -130,6 +130,13 @@ pub fn connect_and_probe_vps() {
     let tcp_tx = tcp::SocketBuffer::new(vec![0u8; 2048]);
     let tcp_handle = sockets.add(tcp::Socket::new(tcp_rx, tcp_tx));
 
+    let vps_routes: &[(Ipv4Address, u16)] = &[
+        (Ipv4Address::new(187, 55, 162, 65), 80),
+        (Ipv4Address::new(187, 55, 162, 65), 8080),
+    ];
+    let mut route_idx: usize = 0;
+    let mut route_ticks: usize = 0;
+
     let mut ms: i64 = 0;
     let mut got_ip = false;
     let mut tcp_started = false;
@@ -154,15 +161,19 @@ pub fn connect_and_probe_vps() {
         }
 
         if got_ip && !tcp_started {
+            let (ip4, port) = vps_routes[route_idx % vps_routes.len()];
             let sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
-            let vps_ip = IpAddress::Ipv4(Ipv4Address::new(187, 55, 162, 65));
-            if sock.connect(iface.context(), (vps_ip, 80), 49152).is_ok() {
+            let vps_ip = IpAddress::Ipv4(ip4);
+            if sock.connect(iface.context(), (vps_ip, port), 49152 + route_idx as u16).is_ok() {
                 tcp_started = true;
-                println!("[VPS] Connecting bare-metal TCP -> 187.55.162.65:80...");
+                sent_req = false;
+                route_ticks = 0;
+                println!("[VPS] Connecting bare-metal TCP (route #{}) -> {}:{}...", route_idx + 1, ip4, port);
             }
         }
 
         if tcp_started {
+            route_ticks += 1;
             let sock = sockets.get_mut::<tcp::Socket>(tcp_handle);
             if sock.may_send() && !sent_req {
                 let req = b"GET /health HTTP/1.1\r\nHost: 187.55.162.65\r\nConnection: close\r\n\r\n";
@@ -181,6 +192,12 @@ pub fn connect_and_probe_vps() {
                         break;
                     }
                 }
+            } else if route_ticks > 250 && route_idx + 1 < vps_routes.len() {
+                // Adaptive route failover if current route stalls > 2.5s
+                sock.abort();
+                route_idx += 1;
+                tcp_started = false;
+                println!("[VPS] Route #{} slow/unreachable; adapting to fallback route #{}...", route_idx, route_idx + 1);
             }
         }
 

@@ -92,9 +92,9 @@ fn main() -> Status {
     let disp = hw::display::probe_display();
     let inp = hw::input::probe_input();
     println!(
-        "[DISP] GOP={} ({}x{}, stride={}, FB=0x{:x}, {} KB) | Input(KB={}, Pointer={})",
+        "[DISP] GOP={} ({}x{}, stride={}, FB=0x{:x}, {} KB, FrameHash=0x{:016x}, {}B sampled) | Input(KB={}, Pointer={})",
         disp.present, disp.width, disp.height, disp.stride, disp.fb_base, disp.fb_size_kb,
-        inp.keyboard_ready, inp.pointer_ready
+        disp.sample_hash, disp.sampled_bytes, inp.keyboard_ready, inp.pointer_ready
     );
 
     // 7. Hardware RDRAND, TPM 2.0 & ChaCha20-Poly1305 AEAD Self-Test
@@ -105,11 +105,11 @@ fn main() -> Status {
     );
     print_hex_id(&sec.node_hash);
 
-    // 8. Bare-Metal CPU Compute Kernel (RDTSC timed)
-    let bench = compute::run_bare_metal_compute(1_000_000);
+    // 8. Multi-Core Bare-Metal CPU Compute Kernel (UEFI MpServices + RDTSC)
+    let bench = compute::run_bare_metal_compute(250_000);
     println!(
-        "[COMP] 1M Compute Ops: {} cycles | checksum=0x{:016x}",
-        bench.cycles, bench.checksum
+        "[COMP] Cores={} (MP={}) | TotalOps={} | {} cycles | checksum=0x{:016x}",
+        bench.active_cores, bench.mp_used, bench.total_ops, bench.cycles, bench.checksum
     );
 
     // 9. Universal Network Hardware Check (UEFI SNP + smoltcp DHCP)
