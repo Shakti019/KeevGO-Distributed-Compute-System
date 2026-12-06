@@ -81,7 +81,9 @@ jobs:
           $sshDir = "$env:USERPROFILE\.ssh"
           New-Item -ItemType Directory -Force -Path $sshDir | Out-Null
           $keyPath = "$sshDir\vps_deploy_key"
-          [System.IO.File]::WriteAllText($keyPath, ($env:VPS_SSH_KEY.Trim() + "`n"), (New-Object System.Text.UTF8Encoding $false))
+          $cleanKey = ($env:VPS_SSH_KEY -replace "`r`n", "`n" -replace "`r", "`n").Trim() + "`n"
+          [System.IO.File]::WriteAllText($keyPath, $cleanKey, (New-Object System.Text.UTF8Encoding $false))
+          icacls $keyPath /inheritance:r /grant:r "$($env:USERNAME):(R)" | Out-Null
 
           scp -i $keyPath -o StrictHostKeyChecking=no "dist_cli\keevgo.exe" "$($env:VPS_USER)@$($env:VPS_HOST):/opt/keevgo-relay/downloads/keevgo.exe.tmp"
           scp -i $keyPath -o StrictHostKeyChecking=no "dist_cli\version.json" "$($env:VPS_USER)@$($env:VPS_HOST):/opt/keevgo-relay/downloads/version.json.tmp"
