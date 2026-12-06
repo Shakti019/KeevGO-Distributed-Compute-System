@@ -8,4 +8,8 @@ pub mod mem;
 pub mod nvme;
 pub mod pci;
 pub mod peripherals;
+pub mod power_rtc;
+pub mod secure_boot;
 pub mod sensors;
+pub mod smbios;
+pub mod watchdog;

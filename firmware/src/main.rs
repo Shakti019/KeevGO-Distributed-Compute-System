@@ -20,6 +20,24 @@ fn main() -> Status {
     println!("  Adaptive Any-PC Hardware Layer + AEAD Security");
     println!("============================================================");
 
+    // 0. System Brand (SMBIOS), RTC Clock, Watchdog & Secure Boot State
+    let sys = hw::smbios::probe_smbios();
+    let mfg = str::from_utf8(&sys.manufacturer[..sys.manufacturer_len]).unwrap_or("Generic");
+    let prod = str::from_utf8(&sys.product_name[..sys.product_len]).unwrap_or("x86_64 PC");
+    let bios = str::from_utf8(&sys.bios_vendor[..sys.bios_len]).unwrap_or("UEFI");
+    let rtc = hw::power_rtc::probe_rtc_time();
+    let wdog = hw::watchdog::configure_watchdog(120);
+    let sb = hw::secure_boot::probe_secure_boot();
+    println!(
+        "[SYS]  Brand={} | Model={} | BIOS={} | SMBIOS={}.{}",
+        mfg.trim(), prod.trim(), bios.trim(), sys.major_ver, sys.minor_ver
+    );
+    println!(
+        "[RTC]  {:04}-{:02}-{:02} {:02}:{:02}:{:02} (UEFI_RTC={}) | Watchdog={} ({}s) | SecureBoot={} (SetupMode={})",
+        rtc.year, rtc.month, rtc.day, rtc.hour, rtc.minute, rtc.second,
+        rtc.uefi_rtc_ok, wdog.armed, wdog.timeout_secs, sb.secure_boot_enabled, sb.setup_mode
+    );
+
     // 1. CPU, SIMD & Thermal/Power/Clock MSRs
     let cpu = hw::cpu::probe_cpu();
     let msr = hw::cpu::probe_cpu_msrs(&cpu);
