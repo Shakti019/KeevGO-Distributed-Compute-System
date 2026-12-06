@@ -3,6 +3,7 @@
 
 extern crate alloc;
 
+mod compute;
 mod hw;
 mod net;
 
@@ -15,22 +16,41 @@ fn main() -> Status {
     uefi::helpers::init().unwrap();
 
     println!("============================================================");
-    println!("  KeevGO Bare-Metal Compute Firmware v0.2 (Universal UEFI)");
-    println!("  Target VPS Relay: 187.55.162.65");
+    println!("  KeevGO Bare-Metal Compute Firmware v0.3 (Full HW Suite)");
+    println!("  Adaptive Any-PC Hardware Layer + AEAD Security");
     println!("============================================================");
 
-    // 1. Probe CPU & SIMD capabilities
+    // 1. CPU & SIMD capabilities
     let cpu = hw::cpu::probe_cpu();
     let vendor_str = str::from_utf8(&cpu.vendor).unwrap_or("Unknown");
     let brand_str = str::from_utf8(&cpu.brand[..cpu.brand_len]).unwrap_or("x86_64 CPU");
-    println!("[CPU] Vendor : {}", vendor_str);
-    println!("[CPU] Brand  : {}", brand_str);
+    println!("[CPU]  Vendor={} | Brand={}", vendor_str, brand_str);
     println!(
-        "[CPU] Cores  : {} | AES-NI={} AVX2={} RDRAND={} x2APIC={}",
+        "[CPU]  Cores={} | AES-NI={} AVX2={} RDRAND={} x2APIC={}",
         cpu.logical_cpus, cpu.has_aes_ni, cpu.has_avx2, cpu.has_rdrand, cpu.has_x2apic
     );
 
-    // 2. Scan PCIe Bus for NIC, NVMe, GPU (graceful across all hardware)
+    // 2. Physical Memory Map
+    let mem = hw::mem::probe_memory();
+    println!(
+        "[MEM]  Usable={} MB | Regions={} | LargestBlock={} MB (@0x{:x})",
+        mem.usable_mb, mem.total_regions, mem.largest_block_mb, mem.largest_block_phys
+    );
+
+    // 3. ACPI Tables (MADT APICs, MCFG ECAM) + Embedded Controller
+    let acpi = hw::acpi_ec::probe_acpi_and_ec();
+    println!(
+        "[ACPI] Present={} (rev {}) | LAPIC=0x{:x} | MADT_Cores={} | MCFG_ECAM=0x{:x} | EC={} (0x{:02x})",
+        acpi.present,
+        acpi.revision,
+        acpi.lapic_addr,
+        acpi.madt_cores,
+        acpi.mcfg_ecam_base,
+        acpi.ec_present,
+        acpi.ec_status
+    );
+
+    // 4. PCIe Bus Enumeration
     let mut devs = [hw::pci::PciDeviceInfo {
         bus: 0,
         dev: 0,
@@ -41,10 +61,10 @@ fn main() -> Status {
         subclass: 0,
     }; 32];
     let n_devs = hw::pci::scan_pci_bus(&mut devs);
-    println!("[PCIe] Enumerated {} PCIe functions:", n_devs);
+    println!("[PCIe] Found {} functions:", n_devs);
     for d in &devs[..n_devs] {
         println!(
-            "  - {:02x}:{:02x}.{}  [{:04x}:{:04x}]  {}",
+            "  - {:02x}:{:02x}.{} [{:04x}:{:04x}] {}",
             d.bus,
             d.dev,
             d.func,
@@ -54,35 +74,54 @@ fn main() -> Status {
         );
     }
 
-    // 3. Adaptive NVMe BAR0 Probe (skips cleanly on SATA/non-NVMe PCs)
+    // 5. NVMe MMIO + Universal UEFI BlockIO Storage
     let nvme = hw::nvme::probe_nvme(&devs[..n_devs]);
-    if nvme.present {
-        println!(
-            "[NVMe] Controller BAR0=0x{:x} | Spec {}.{} | MaxQueues={} | Ready={}",
-            nvme.bar0_phys, nvme.version_major, nvme.version_minor, nvme.max_queue_entries, nvme.ready
-        );
-    } else {
-        println!("[NVMe] Not present on this board (gracefully skipped).");
-    }
+    println!(
+        "[DISK] NVMe={} (BAR0=0x{:x}, v{}.{}, Ready={}) | BlockDevs={} | Total={} MB | RawReadOK={}",
+        nvme.present,
+        nvme.bar0_phys,
+        nvme.version_major,
+        nvme.version_minor,
+        nvme.ready,
+        nvme.block_devices,
+        nvme.total_storage_mb,
+        nvme.raw_read_ok
+    );
 
-    // 4. Hardware RNG, TPM 2.0 & SHA-256 Hardware Node Fingerprint
+    // 6. Display Framebuffer (GOP) & Input HID
+    let disp = hw::display::probe_display();
+    let inp = hw::input::probe_input();
+    println!(
+        "[DISP] GOP={} ({}x{}, stride={}, FB=0x{:x}, {} KB) | Input(KB={}, Pointer={})",
+        disp.present, disp.width, disp.height, disp.stride, disp.fb_base, disp.fb_size_kb,
+        inp.keyboard_ready, inp.pointer_ready
+    );
+
+    // 7. Hardware RDRAND, TPM 2.0 & ChaCha20-Poly1305 AEAD Self-Test
     let sec = hw::crypto_tpm::probe_security_and_hash(&cpu.brand[..cpu.brand_len]);
     println!(
-        "[SEC] RDRAND={} | TPM2={} (0x{:08x})",
-        sec.rdrand_ok, sec.tpm2_present, sec.tpm2_vid_did
+        "[SEC]  RDRAND={} | TPM2={} (0x{:08x}) | ChaCha20-Poly1305={}",
+        sec.rdrand_ok, sec.tpm2_present, sec.tpm2_vid_did, sec.aead_verified
     );
     print_hex_id(&sec.node_hash);
 
-    // 5. Universal UEFI NIC -> DHCPv4 -> Live Bare-Metal TCP Probe to VPS (187.55.162.65)
+    // 8. Bare-Metal CPU Compute Kernel (RDTSC timed)
+    let bench = compute::run_bare_metal_compute(1_000_000);
+    println!(
+        "[COMP] 1M Compute Ops: {} cycles | checksum=0x{:016x}",
+        bench.cycles, bench.checksum
+    );
+
+    // 9. Universal Network Hardware Check (UEFI SNP + smoltcp DHCP)
     net::uefi_net::connect_and_probe_vps();
 
-    println!("[READY] Phase 2 Universal Hardware + VPS Probe Complete. Halting in 6s...");
-    uefi::boot::stall(6_000_000);
+    println!("[READY] Full Hardware Suite Complete. Halting in 5s...");
+    uefi::boot::stall(5_000_000);
     Status::SUCCESS
 }
 
 fn print_hex_id(bytes: &[u8; 32]) {
-    uefi::print!("[ID]  Node Fingerprint: ");
+    uefi::print!("[ID]   Node Fingerprint: ");
     for b in &bytes[..8] {
         uefi::print!("{:02x}", b);
     }
