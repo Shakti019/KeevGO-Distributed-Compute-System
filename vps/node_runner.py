@@ -458,6 +458,9 @@ def _spawn_background_daemon(permanent: bool = True) -> int:
     else:
         cmd = [sys.executable, "-m", "vps.node_runner", "daemon"]
 
+    spawn_env = dict(os.environ)
+    spawn_env.pop("_MEIPASS2", None)
+    spawn_env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     if os.name == "nt":
         CREATE_NO_WINDOW = 0x08000000
         install_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "KeevGO"
@@ -496,6 +499,7 @@ def _spawn_background_daemon(permanent: bool = True) -> int:
                     stderr=subprocess.DEVNULL,
                     stdin=subprocess.DEVNULL,
                     close_fds=True,
+                    env=spawn_env,
                 )
                 return p_w.pid
             except Exception:
@@ -514,6 +518,7 @@ def _spawn_background_daemon(permanent: bool = True) -> int:
                 stdin=subprocess.DEVNULL,
                 creationflags=flags,
                 close_fds=True,
+                env=spawn_env,
             )
             return proc.pid
         except Exception:
@@ -524,6 +529,7 @@ def _spawn_background_daemon(permanent: bool = True) -> int:
                 stdin=subprocess.DEVNULL,
                 creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW,
                 close_fds=True,
+                env=spawn_env,
             )
             return proc.pid
 

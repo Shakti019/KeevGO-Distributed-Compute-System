@@ -127,6 +127,8 @@ def check_and_apply_update(
         print("[AUTO-UPDATE] Update applied. Restarting keevgo.exe...", flush=True)
 
     env = dict(os.environ)
+    env.pop("_MEIPASS2", None)
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     env["KEEVGO_NO_AUTO_UPDATE"] = "1"
     if is_daemon:
         flags = 0x08000000 | 0x00000200 | 0x00000008

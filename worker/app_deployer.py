@@ -105,7 +105,10 @@ class AppBundleReceiver:
                 raise FileNotFoundError(f"Deployed app not found: {target_path}")
             cmd = [sys.executable, target_path] + args_list
 
-        kwargs: Dict[str, Any] = {"cwd": app_dir}
+        env = dict(os.environ)
+        env.pop("_MEIPASS2", None)
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+        kwargs: Dict[str, Any] = {"cwd": app_dir, "env": env}
         if os.name == "nt":
             flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
             kwargs["creationflags"] = flags

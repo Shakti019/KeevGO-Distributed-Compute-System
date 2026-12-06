@@ -377,7 +377,10 @@ class _FloatingTabAPI:
             cmd = [sys.executable, "run-app", "ai_browser", self.endpoint, self.state_file]
         else:
             cmd = [sys.executable, os.path.join(_THIS_DIR, "ai_browser.py"), self.endpoint, self.state_file]
-        kwargs: Dict[str, object] = {}
+        env = dict(os.environ)
+        env.pop("_MEIPASS2", None)
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+        kwargs: Dict[str, object] = {"env": env}
         if os.name == "nt":
             kwargs["creationflags"] = 0x00000200 | 0x00000008
         subprocess.Popen(cmd, **kwargs)  # type: ignore[arg-type]
