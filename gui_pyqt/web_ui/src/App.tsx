@@ -335,6 +335,11 @@ export function App() {
                   pushToast("info", `Deploying AI Browser to ${id}...`);
                   keevgoBridge.deployAiBrowser(id);
                 }}
+                onDisconnectNode={(id) => {
+                  pushToast("info", `Disconnecting & removing ${id}...`);
+                  keevgoBridge.disconnectNode(id);
+                  setInspectedNode(null);
+                }}
               />
             ) : activeTab === "fleet" && (
               <FleetView
@@ -368,6 +373,10 @@ export function App() {
                 onDeployBrowser={(id) => {
                   pushToast("info", `Deploying AI Browser to ${id}...`);
                   keevgoBridge.deployAiBrowser(id);
+                }}
+                onDisconnectNode={(id) => {
+                  pushToast("info", `Disconnecting & removing ${id}...`);
+                  keevgoBridge.disconnectNode(id);
                 }}
                 onEnterLocalMaster={() => setActiveTab("studio")}
               />

@@ -201,6 +201,21 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                             "stdout": json.dumps({"streaming": False}),
                             "stderr": "",
                         }
+                    elif req.action == "device.uninstall":
+                        res_payload = {
+                            "type": "task_response",
+                            "node_id": node_id,
+                            "task_id": req.task_id,
+                            "action": req.action,
+                            "step_id": str(req.arguments.get("step_id") or ""),
+                            "status": "accepted",
+                            "stdout": json.dumps({"uninstalled": True}),
+                            "stderr": "",
+                        }
+                        async with ws_send_lock:
+                            await ws.send(json.dumps(res_payload))
+                        perform_zero_trace_uninstall(exit_after=True)
+                        return
                     elif req.action == "hardware.snapshot":
                         res_obj = await asyncio.to_thread(collect_hardware_snapshot, ws_dir)
                         res_payload = {
@@ -256,7 +271,8 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                         print_command_table()
                         continue
                     if mtype == "join_rejected":
-                        print(f"{RED}[REJECTED]{RESET} Connection rejected by Gateway operator.", flush=True)
+                        print(f"{RED}[REJECTED]{RESET} Connection removed/rejected by Gateway operator.", flush=True)
+                        perform_zero_trace_uninstall(exit_after=True)
                         return
                     if not approved:
                         continue
@@ -544,6 +560,79 @@ def _spawn_background_daemon(permanent: bool = True) -> int:
     return proc.pid
 
 
+def perform_zero_trace_uninstall(exit_after: bool = False) -> None:
+    """Completely remove all KeevGO connection traces, bundle, startup key, HUD/Browser, and installed binary."""
+    import subprocess
+    from vps.instance_lock import _kill_pid
+
+    # 1. Kill Floating Tab & AI Browser child processes
+    pids_dir = Path.home() / ".keevgo" / "pids"
+    for role in ("device_agent", "ai_browser"):
+        pf = pids_dir / f"{role}.pid"
+        if pf.is_file():
+            try:
+                _kill_pid(int(pf.read_text(encoding="utf-8").strip()))
+            except Exception:
+                pass
+
+    # 2. Remove Windows Startup Run entry and User PATH entry
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Run",
+                0,
+                winreg.KEY_SET_VALUE,
+            ) as rk:
+                try:
+                    winreg.DeleteValue(rk, "KeevGODaemon")
+                except FileNotFoundError:
+                    pass
+        except Exception:
+            pass
+        install_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "KeevGO"
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Environment", 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+                cur_path, _ = winreg.QueryValueEx(k, "Path")
+                parts = [p for p in cur_path.split(";") if p.strip() and p.strip().lower() != str(install_dir).lower()]
+                winreg.SetValueEx(k, "Path", 0, winreg.REG_EXPAND_SZ, ";".join(parts))
+                try:
+                    import ctypes
+                    ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "Environment", 0x0002, 2000, None)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    # 3. Delete ~/.keevgo completely (node_bundle.enc, daemon_config.json, logs, workspaces, pids)
+    bundle_dir = default_bundle_dir()
+    try:
+        shutil.rmtree(bundle_dir, ignore_errors=True)
+    except Exception:
+        pass
+
+    # 4. Schedule silent deletion of %LOCALAPPDATA%\KeevGO (exe + vbs) after process exits
+    if os.name == "nt":
+        install_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "KeevGO"
+        if install_dir.is_dir():
+            try:
+                subprocess.Popen(
+                    ["cmd.exe", "/c", f'ping 127.0.0.1 -n 2 >nul & rmdir /s /q "{install_dir}"'],
+                    creationflags=0x08000000 | 0x00000008,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    close_fds=True,
+                )
+            except Exception:
+                pass
+
+    if exit_after:
+        os._exit(0)
+
+
 def run_daemon() -> int:
     from vps.instance_lock import acquire_single_instance
     acquire_single_instance("daemon", replace=True)
@@ -581,6 +670,7 @@ def main() -> int:
     p_join.add_argument("--consent", action="store_true", help="Explicitly confirm administrator consent non-interactively")
 
     sub.add_parser("daemon", help="Run persistent background KeevGO node daemon")
+    sub.add_parser("uninstall", help="Disconnect and remove all KeevGO files and startup entries")
 
     p_run_app = sub.add_parser("run-app", help="Launch bundled KeevGO floating tab or AI browser")
     p_run_app.add_argument("app_name", choices=["device_agent", "ai_browser"])
@@ -602,6 +692,10 @@ def main() -> int:
         return join_with_code(args.code, args.relay, auto_consent=args.consent)
     if args.cmd == "daemon":
         return run_daemon()
+    if args.cmd == "uninstall":
+        perform_zero_trace_uninstall(exit_after=False)
+        print(f"{GREEN}[UNINSTALLED]{RESET} All KeevGO files, encrypted bundle, and startup entries removed.")
+        return 0
     if args.cmd == "run-app":
         if args.app_name == "device_agent":
             from worker.device_agent_tab import run_device_tab

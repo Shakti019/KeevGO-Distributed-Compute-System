@@ -57,6 +57,7 @@ interface QtWebChannelObject {
   copy_to_clipboard?: (text: string, cb: (ok: boolean) => void) => void;
   approve_node?: (requestId: string) => void;
   reject_node?: (requestId: string) => void;
+  disconnect_node?: (nodeId: string) => void;
   send_task?: (target: string, action: string, argsJson: string, cb: (taskId: string) => void) => void;
   deploy_device_tab?: (target: string) => void;
   deploy_ai_browser?: (target: string) => void;
@@ -403,6 +404,10 @@ class KeevGOClientBridge {
 
   rejectNode(requestId: string) {
     this.qtObj?.reject_node?.(requestId);
+  }
+
+  disconnectNode(nodeId: string) {
+    this.qtObj?.disconnect_node?.(nodeId);
   }
 
   sendTask(target: string, action: string, args: Record<string, unknown>): Promise<string> {

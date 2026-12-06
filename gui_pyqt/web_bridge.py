@@ -354,6 +354,15 @@ class WebBridgeAdapter(QObject):
             return
         self.bridge.reject_node(request_id)
 
+    @pyqtSlot(str)
+    def disconnect_node(self, node_id: str):
+        self._hw_deployed_nodes.discard(node_id)
+        self.bridge._deployed_tab_nodes.discard(node_id.strip().lower())
+        if self.global_relay.has_node(node_id):
+            self.global_relay.disconnect_node(node_id)
+            return
+        self.bridge.disconnect_node(node_id)
+
     def _dispatch_task_any(self, target: str, action: str, args: Dict[str, Any]) -> str:
         if self.global_relay.has_node(target):
             return self.global_relay.send_task(target, action, args)

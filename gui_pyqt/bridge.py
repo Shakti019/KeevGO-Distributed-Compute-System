@@ -178,6 +178,16 @@ class SwarmBridge(QObject):
             asyncio.run_coroutine_threadsafe(self.server.reject_pending(request_id), self.loop)
             self.log_emitted.emit("WARNING", f"Rejected join request {request_id}")
 
+    def disconnect_node(self, node_id: str):
+        self._deployed_tab_nodes.discard(node_id.strip().lower())
+        if self._global_relay is not None and self._global_relay.has_node(node_id):
+            self._global_relay.disconnect_node(node_id)
+            return
+        if self.server and self.loop:
+            self.send_task(node_id, "device.uninstall", {"reason": "master_disconnect"})
+            asyncio.run_coroutine_threadsafe(self.server.reject_pending(node_id), self.loop)
+            self.log_emitted.emit("INFO", f"Disconnected & removed node {node_id}")
+
     def send_task(self, target_node: str, action: str, params: dict, task_id: str | None = None):
         import uuid
         resolved_task_id = task_id or uuid.uuid4().hex

@@ -121,6 +121,19 @@ class MasterRelayClient:
         self._on_nodes_changed()
         return True
 
+    def disconnect_node(self, node_id: str) -> bool:
+        with self._lock:
+            node = self._active_nodes.pop(node_id, None)
+        if not node:
+            return False
+        # 1. Tell worker to perform zero-trace self-uninstall (remove bundle, startup key, HUD, exe)
+        self.send_task(node_id, "device.uninstall", {"reason": "master_disconnect"})
+        # 2. Revoke VPS approval & close worker WebSocket
+        self._send_json({"type": "join_rejected", "node_id": node_id, "request_id": node_id})
+        self._on_log("INFO", f"Disconnected & removed global node '{node.get('name', node_id)}' ({node_id})")
+        self._on_nodes_changed()
+        return True
+
     def send_task(self, node_id: str, action: str, args: Dict[str, Any], task_id: Optional[str] = None) -> str:
         tid = task_id or f"g-{uuid.uuid4().hex[:8]}"
         self._send_json({

@@ -32,6 +32,7 @@ interface FleetViewProps {
   onOpenScreen: (nodeId: string, addr: string) => void;
   onDeployTab: (nodeId: string) => void;
   onDeployBrowser: (nodeId: string) => void;
+  onDisconnectNode: (nodeId: string) => void;
   onEnterLocalMaster: () => void;
 }
 
@@ -59,6 +60,7 @@ export function FleetView({
   onOpenScreen,
   onDeployTab,
   onDeployBrowser,
+  onDisconnectNode,
   onEnterLocalMaster,
 }: FleetViewProps) {
   const [menuNodeId, setMenuNodeId] = useState<string | null>(null);
@@ -319,6 +321,19 @@ export function FleetView({
                           >
                             <Globe className="h-3.5 w-3.5 text-amber-500" />
                             <span>Open AI Browser</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuNodeId(null);
+                              onDisconnectNode(node.id);
+                            }}
+                            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-rose-500 transition-colors ${
+                              isDark ? "hover:bg-rose-950/50" : "hover:bg-rose-50"
+                            }`}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            <span>Disconnect &amp; Remove</span>
                           </button>
                         </motion.div>
                       )}

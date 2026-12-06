@@ -36,6 +36,7 @@ interface DeviceInspectorViewProps {
   onOpenScreen: (nodeId: string, addr: string) => void;
   onDeployTab: (nodeId: string) => void;
   onDeployBrowser: (nodeId: string) => void;
+  onDisconnectNode: (nodeId: string) => void;
 }
 
 function RadialGauge({
@@ -105,6 +106,7 @@ export function DeviceInspectorView({
   onOpenScreen,
   onDeployTab,
   onDeployBrowser,
+  onDisconnectNode,
 }: DeviceInspectorViewProps) {
   const isDark = theme === "dark";
   const [snap, setSnap] = useState<HardwareSnapshot | null>(null);
@@ -319,6 +321,20 @@ export function DeviceInspectorView({
           >
             <Globe className="h-3.5 w-3.5 text-amber-500" />
             <span>Browser</span>
+          </button>
+
+          <button
+            type="button"
+            title="Disconnect & Remove Device (zero-trace uninstall)"
+            onClick={() => onDisconnectNode(node.id)}
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium ${
+              isDark
+                ? "border-rose-900/50 bg-rose-950/40 text-rose-400 hover:bg-rose-900/50"
+                : "border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
+            }`}
+          >
+            <Power className="h-3.5 w-3.5" />
+            <span>Disconnect</span>
           </button>
         </div>
       </div>
