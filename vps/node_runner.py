@@ -138,10 +138,12 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                 stream_task: asyncio.Task | None = None
 
                 async def _screen_stream_loop(fps: float, max_width: int, quality: int) -> None:
-                    interval = 1.0 / max(1.0, min(20.0, fps))
+                    interval = 1.0 / max(1.0, min(8.0, fps))
                     while True:
                         t0 = asyncio.get_running_loop().time()
-                        if not ws_send_lock.locked():
+                        tr = getattr(ws, "transport", None)
+                        buf_busy = bool(tr is not None and tr.get_write_buffer_size() > 8192)
+                        if not ws_send_lock.locked() and not buf_busy:
                             f_res = await asyncio.to_thread(
                                 runtime.screen_mirror.capture_hd_frame, max_width, quality
                             )
@@ -159,7 +161,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                                 async with ws_send_lock:
                                     await ws.send(json.dumps(pkt))
                         elapsed = asyncio.get_running_loop().time() - t0
-                        await asyncio.sleep(max(0.01, interval - elapsed))
+                        await asyncio.sleep(max(0.02, interval - elapsed))
 
                 async def _handle_task_msg(msg_obj: dict) -> None:
                     nonlocal stream_task

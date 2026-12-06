@@ -15,15 +15,33 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
-_SLOW_CACHE_LOCK = threading.Lock()
 _SLOW_CACHE: Dict[str, tuple[float, Any]] = {}
+_SLOW_CACHE_INFLIGHT: set[str] = set()
+_SLOW_CACHE_LOCK = threading.Lock()
+_CPU_PRIMED = False
 
 
-def _cached_call(key: str, ttl_s: float, fn):
+def _cached_call(key: str, ttl_s: float, fn: Any) -> Any:
     now = time.monotonic()
     with _SLOW_CACHE_LOCK:
         entry = _SLOW_CACHE.get(key)
-        if entry is not None and (now - entry[0]) < ttl_s:
+        if entry is not None:
+            if (now - entry[0]) < ttl_s:
+                return entry[1]
+            # Stale-while-revalidate: return cached value immediately & refresh in background
+            if key not in _SLOW_CACHE_INFLIGHT:
+                _SLOW_CACHE_INFLIGHT.add(key)
+
+                def _bg_refresh() -> None:
+                    try:
+                        fresh = fn()
+                        with _SLOW_CACHE_LOCK:
+                            _SLOW_CACHE[key] = (time.monotonic(), fresh)
+                    finally:
+                        with _SLOW_CACHE_LOCK:
+                            _SLOW_CACHE_INFLIGHT.discard(key)
+
+                threading.Thread(target=_bg_refresh, daemon=True).start()
             return entry[1]
     val = fn()
     with _SLOW_CACHE_LOCK:
@@ -310,10 +328,18 @@ def collect_hardware_snapshot(workspace_root: str = "") -> Dict[str, Any]:
     boot_ts = psutil.boot_time() if psutil else time.time()
     uptime_sec = max(0, int(time.time() - boot_ts))
 
-    # CPU
+    # CPU (non-blocking delta after one-time primer)
+    global _CPU_PRIMED
     logical_cores = os.cpu_count() or 2
     physical_cores = (psutil.cpu_count(logical=False) or logical_cores) if psutil else logical_cores
-    per_core = psutil.cpu_percent(interval=0.1, percpu=True) if psutil else [0.0] * logical_cores
+    if psutil:
+        if not _CPU_PRIMED:
+            psutil.cpu_percent(interval=None, percpu=True)
+            time.sleep(0.08)
+            _CPU_PRIMED = True
+        per_core = psutil.cpu_percent(interval=None, percpu=True)
+    else:
+        per_core = [0.0] * logical_cores
     total_cpu = round(sum(per_core) / max(1, len(per_core)), 1)
     freq = psutil.cpu_freq() if psutil else None
     load_avg = list(os.getloadavg()) if hasattr(os, "getloadavg") else [0.0, 0.0, 0.0]

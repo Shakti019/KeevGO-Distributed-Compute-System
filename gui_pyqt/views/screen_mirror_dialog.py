@@ -311,13 +311,13 @@ class ScreenMirrorWindow(QDialog):
         self.lbl_stats.setText(f"Status: {reason} | Total Frames: {self.frame_count}")
 
     def _stream_params(self) -> dict:
-        interval = self.fps_combo.currentData() or 100
-        fps = round(1000.0 / max(50, int(interval)), 1)
+        interval = self.fps_combo.currentData() or 125
+        fps = min(8.0, round(1000.0 / max(100, int(interval)), 1))
         is_hd = self.chk_hd.isChecked()
         return {
             "fps": fps,
-            "max_width": 1920 if is_hd else 1280,
-            "quality": 82 if is_hd else 65,
+            "max_width": 1440 if is_hd else 960,
+            "quality": 72 if is_hd else 54,
         }
 
     def _update_timer_interval(self, index: int):
