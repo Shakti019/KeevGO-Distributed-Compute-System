@@ -677,6 +677,9 @@ def main() -> int:
     p_run_app.add_argument("endpoint", nargs="?", default="Global Relay")
     p_run_app.add_argument("state_file", nargs="?", default=None)
 
+    p_run_py = sub.add_parser("run-py", help="Execute a Python compute shard script inside frozen keevgo.exe")
+    p_run_py.add_argument("script_path", help="Path to Python script")
+
     args = parser.parse_args()
     relay_url = getattr(args, "relay", None) or os.getenv("KEEVGO_RELAY_URL", DEFAULT_RELAY_URL)
     if args.cmd in ("connect", "join", "daemon"):
@@ -702,6 +705,10 @@ def main() -> int:
             return run_device_tab(args.endpoint, args.state_file)
         from worker.ai_browser import run_ai_browser
         return run_ai_browser(args.endpoint, args.state_file)
+    if args.cmd == "run-py":
+        import runpy
+        runpy.run_path(args.script_path, run_name="__main__")
+        return 0
     parser.print_help()
     return 0
 

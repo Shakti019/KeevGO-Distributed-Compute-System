@@ -30,11 +30,12 @@ class ComputeGridManager:
         self._task_to_shard: Dict[str, tuple[str, str]] = {}  # task_id -> (job_id, shard_id)
 
     def sync_active_nodes(self, active_nodes: List[Dict[str, Any]]) -> None:
+        failover_dispatches: List[tuple[str, str, str, str, Dict[str, Any]]] = []
         with self._lock:
             online_ids = {str(n.get("id") or "") for n in active_nodes if isinstance(n, dict) and n.get("id")}
-            for nid in list(self._nodes.keys()):
-                if nid not in online_ids:
-                    self._nodes.pop(nid, None)
+            offline_ids = [nid for nid in list(self._nodes.keys()) if nid not in online_ids]
+            for nid in offline_ids:
+                self._nodes.pop(nid, None)
 
             for n in active_nodes:
                 if not isinstance(n, dict) or not n.get("id"):
@@ -70,6 +71,59 @@ class ComputeGridManager:
                     nd = self._nodes[nid]
                     nd["name"] = str(n.get("name") or nd["name"])
                     nd["addr"] = str(n.get("addr") or nd["addr"])
+
+            # Mid-job automatic failover for shards whose node went offline
+            if offline_ids:
+                offline_set = set(offline_ids)
+                for job_id, job in self._jobs.items():
+                    if job["status"] != "running":
+                        continue
+                    for idx, sh in enumerate(job["shards"]):
+                        if sh["status"] == "running" and sh["node_id"] in offline_set:
+                            # Pick healthiest remaining active node with free cores
+                            candidates = [
+                                nd for nd in self._nodes.values()
+                                if nd["pool"] == "active" and (nd["allocated_cores"] - nd["locked_cores"]) > 0
+                            ]
+                            candidates.sort(key=lambda x: (x["allocated_cores"] - x["locked_cores"]), reverse=True)
+                            if candidates:
+                                target = candidates[0]
+                                avail_c = max(1, target["allocated_cores"] - target["locked_cores"])
+                                take_c = min(avail_c, sh["cores"])
+                                take_r = round(min(max(0.5, target["allocated_ram_gb"] - target["locked_ram_gb"]), sh["ram_gb"]), 1)
+                                target["locked_cores"] += take_c
+                                target["locked_ram_gb"] = round(target["locked_ram_gb"] + take_r, 1)
+                                target["locked_by_job"] = job_id
+                                sh["node_id"] = target["node_id"]
+                                sh["node_name"] = f"{target['name']} (failover)"
+                                sh["cores"] = take_c
+                                sh["ram_gb"] = take_r
+                                action, args = self._build_shard_task(
+                                    job["job_type"],
+                                    job.get("payload", ""),
+                                    idx,
+                                    len(job["shards"]),
+                                    take_c,
+                                )
+                                args["step_id"] = sh["shard_id"]
+                                failover_dispatches.append((job_id, sh["shard_id"], target["node_id"], action, args))
+                            else:
+                                sh["status"] = "failed"
+                                sh["output"] = "Node went offline (no failover capacity available)"
+                    if all(s["status"] in ("done", "failed", "stopped") for s in job["shards"]):
+                        job["status"] = "completed"
+                        job["finished_at"] = time.time()
+
+        for job_id, shard_id, nid, action, args in failover_dispatches:
+            tid = self._dispatch_fn(nid, action, args)
+            with self._lock:
+                for sh in self._jobs.get(job_id, {}).get("shards", []):
+                    if sh["shard_id"] == shard_id:
+                        sh["task_id"] = tid
+                        break
+                if tid:
+                    self._task_to_shard[tid] = (job_id, shard_id)
+
         self._emit()
 
     def update_from_hardware_snapshot(self, node_id: str, snap: Dict[str, Any]) -> None:
@@ -184,6 +238,7 @@ class ComputeGridManager:
             job = {
                 "job_id": job_id,
                 "job_type": job_type,
+                "payload": payload,
                 "status": "running",
                 "started_at": time.time(),
                 "finished_at": None,
@@ -216,7 +271,7 @@ class ComputeGridManager:
         cores: int,
     ) -> tuple[str, Dict[str, Any]]:
         if job_type == "parallel_exec":
-            return "shell.exec", {"command": payload or "hostname && echo SHARD_OK"}
+            return "shell.exec", {"command": payload or "hostname && echo SHARD_OK", "cpu_cores": cores}
         if job_type == "map_reduce":
             user_code = payload.strip() or "RESULT = {'shard': SHARD_INDEX, 'sum': sum(i*i for i in range(1, 200000))}"
             wrapped = (
@@ -229,7 +284,7 @@ class ComputeGridManager:
                 "dt = round((time.perf_counter() - t0) * 1000, 1)\n"
                 "print(json.dumps({'shard': SHARD_INDEX, 'elapsed_ms': dt, 'result': locals().get('RESULT', 'ok')}))\n"
             )
-            return "python.exec", {"code": wrapped}
+            return "python.exec", {"code": wrapped, "cpu_cores": cores}
         # Default: Distributed CPU + Memory Compute Benchmark across cores
         bench_code = (
             "import json, math, time, concurrent.futures\n"
@@ -245,7 +300,7 @@ class ComputeGridManager:
             "dt = round((time.perf_counter() - t0) * 1000, 1)\n"
             "print(json.dumps({'cores_used': CORES, 'elapsed_ms': dt, 'ops': CORES * 350000, 'checksum': round(sum(vals), 2)}))\n"
         )
-        return "python.exec", {"code": bench_code}
+        return "python.exec", {"code": bench_code, "cpu_cores": cores}
 
     def handle_task_response(self, resp: Dict[str, Any]) -> bool:
         tid = str(resp.get("task_id") or "")
@@ -295,6 +350,7 @@ class ComputeGridManager:
                 nd["locked_by_job"] = ""
 
     def stop_job(self, job_id: str) -> bool:
+        cancellations: List[tuple[str, str]] = []
         with self._lock:
             job = self._jobs.get(job_id)
             if not job:
@@ -304,8 +360,15 @@ class ComputeGridManager:
             for sh in job["shards"]:
                 if sh["status"] == "running":
                     sh["status"] = "stopped"
-                    sh["output"] = "Stopped & resources released"
+                    sh["output"] = "Stopped, remote PID cancelled & resources released"
+                    if sh.get("task_id"):
+                        cancellations.append((sh["node_id"], sh["task_id"]))
                     self._release_node_lock(sh["node_id"], sh["cores"], sh["ram_gb"], job_id)
+        for nid, tid in cancellations:
+            try:
+                self._dispatch_fn(nid, "task.cancel", {"target_task_id": tid})
+            except Exception:
+                pass
         self._emit()
         return True
 

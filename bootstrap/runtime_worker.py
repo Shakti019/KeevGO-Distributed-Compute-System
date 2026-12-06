@@ -11,7 +11,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Deque, Dict, Optional
+from typing import Any, Deque, Dict, List, Optional
 from urllib.parse import quote_plus, urlparse
 import urllib.request
 import webbrowser
@@ -181,6 +181,62 @@ class ParallelComputePipeline(BaseComputePipeline):
         self.app_receiver = AppBundleReceiver(apps_root=os.path.join(os.path.dirname(self.workspace_root), ".shac_apps"))
         self.control_state_file = os.path.join(self.app_receiver.apps_root, "control_state.json")
         self.events_log_file = os.path.join(self.app_receiver.apps_root, "agent_events.log")
+        self._procs_lock = threading.Lock()
+        self._active_procs: Dict[str, subprocess.Popen] = {}
+
+    def _run_tracked_subprocess(
+        self,
+        cmd: List[str],
+        cwd: str,
+        env: Dict[str, str],
+        timeout: int,
+        task_id: str,
+        cpu_cores: int = 0,
+    ) -> tuple[int, str, str]:
+        run_env = dict(env)
+        if getattr(sys, "frozen", False):
+            run_env.pop("_MEIPASS2", None)
+            run_env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+        proc = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            env=run_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            creationflags=0x08000000 if os.name == "nt" else 0,
+        )
+        with self._procs_lock:
+            self._active_procs[task_id] = proc
+        if cpu_cores > 0:
+            try:
+                import psutil  # type: ignore
+                max_c = os.cpu_count() or 1
+                psutil.Process(proc.pid).cpu_affinity(list(range(min(cpu_cores, max_c))))
+            except Exception:
+                pass
+        try:
+            out, err = proc.communicate(timeout=timeout)
+            return int(proc.returncode or 0), out or "", err or ""
+        except subprocess.TimeoutExpired:
+            self._kill_tracked_proc(proc)
+            return 1, "", f"Task timed out after {timeout}s"
+        finally:
+            with self._procs_lock:
+                self._active_procs.pop(task_id, None)
+
+    @staticmethod
+    def _kill_tracked_proc(proc: subprocess.Popen) -> None:
+        try:
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                    capture_output=True, timeout=4, creationflags=0x08000000,
+                )
+            else:
+                proc.kill()
+        except Exception:
+            pass
 
     def _log_event(self, message: str) -> None:
         try:
@@ -266,15 +322,30 @@ class ParallelComputePipeline(BaseComputePipeline):
         if act in ("shell.exec", "cmd.run", "powershell.run", "bash.run"):
             cmd = str(args.get("command", ""))
             try:
-                res = subprocess.run(
-                    cmd, shell=True, cwd=task_dir, capture_output=True, text=True,
+                rc, stdout, stderr = self._run_tracked_subprocess(
+                    [cmd] if os.name != "nt" else ["cmd.exe", "/c", cmd],
+                    cwd=task_dir,
+                    env=os.environ.copy(),
                     timeout=int(args.get("timeout", 120)),
+                    task_id=task.task_id,
+                    cpu_cores=int(args.get("cpu_cores") or 0),
                 )
-                stdout, stderr = res.stdout, res.stderr
-                result = f"exit code: {res.returncode}"
+                result = f"exit code: {rc}"
             except Exception as exc:
                 stderr = str(exc)
                 result = "shell execution failed"
+
+        elif act == "task.cancel":
+            target_tid = str(args.get("target_task_id") or "").strip()
+            with self._procs_lock:
+                proc = self._active_procs.get(target_tid)
+            if proc is not None:
+                self._kill_tracked_proc(proc)
+                stdout = json.dumps({"cancelled": True, "target_task_id": target_tid, "pid": proc.pid})
+                result = f"cancelled task {target_tid}"
+            else:
+                stdout = json.dumps({"cancelled": False, "target_task_id": target_tid})
+                result = "task not active"
 
         elif act == "git.clone":
             repo_url = str(args.get("repo_url", "")).strip()
@@ -363,16 +434,16 @@ class ParallelComputePipeline(BaseComputePipeline):
             if "upstream_context" in args:
                 env["SHAC_UPSTREAM_CONTEXT"] = json.dumps(args["upstream_context"])
             try:
-                res = subprocess.run(
-                    [sys.executable, script_path],
+                py_cmd = [sys.executable, "run-py", script_path] if getattr(sys, "frozen", False) else [sys.executable, script_path]
+                rc, stdout, stderr = self._run_tracked_subprocess(
+                    py_cmd,
                     cwd=task_dir,
                     env=env,
-                    capture_output=True,
-                    text=True,
                     timeout=int(args.get("timeout", 120)),
+                    task_id=task.task_id,
+                    cpu_cores=int(args.get("cpu_cores") or 0),
                 )
-                stdout, stderr = res.stdout, res.stderr
-                result = "python code executed OK" if res.returncode == 0 else f"python exit code: {res.returncode}"
+                result = "python code executed OK" if rc == 0 else f"python exit code: {rc}"
             except Exception as exc:
                 stderr = str(exc)
                 result = f"exec error: {exc}"
