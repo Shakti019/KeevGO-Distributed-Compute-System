@@ -1,22 +1,25 @@
-"""KeevGO Hybrid AI Browser + Unified Search & Command Console (WebView2).
+"""KeevGO Hybrid AI Browser + Unified Search & Command Console (White Glassmorphism).
 
-Matches the KeevGO Obsidian Dashboard UI (#07090f), runs all searches and
-shell/OS/AI commands asynchronously in background threads (never freezes or
-white-screens), and opens external websites in clean child WebView2 windows.
+Thread-safe WebView2 UI matching KeevGO White Mode:
+- Never calls webview.create_window from background threads (zero WinForms deadlock).
+- Runs web search & OS/AI commands asynchronously so the UI never freezes or white-screens.
+- Opens external URLs cleanly in Edge App Mode / default browser.
 """
 
 from __future__ import annotations
 
 import html as _html
-import json
 import os
 import platform
 import re
+import shutil
+import subprocess
 import sys
 import threading
 import time
 import urllib.parse
 import urllib.request
+import webbrowser
 from typing import Any, Dict, List, Optional
 
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -75,7 +78,6 @@ def _is_direct_url(raw: str) -> bool:
 
 
 def _fetch_ddg_results(query: str, limit: int = 8) -> List[Dict[str, str]]:
-    """Fetch clean web search results from DuckDuckGo HTML without freezing UI."""
     url = f"https://html.duckduckgo.com/html/?q={urllib.parse.quote_plus(query)}"
     req = urllib.request.Request(
         url,
@@ -116,100 +118,110 @@ _BROWSER_UI_HTML = """<!DOCTYPE html>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 100%; height: 100%;
-    background: #07090f;
-    color: #f1f5f9;
+    background: #eef4fb;
+    color: #0f172a;
     font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
     overflow: hidden;
   }
-  .app { display: flex; flex-direction: column; width: 100%; height: 100%; }
+  .app {
+    display: flex; flex-direction: column; width: 100%; height: 100%;
+    background:
+      radial-gradient(circle at 10% 10%, rgba(56,189,248,0.18), transparent 45%),
+      radial-gradient(circle at 90% 85%, rgba(16,185,129,0.15), transparent 45%),
+      linear-gradient(155deg, #f8fbff, #eaf1fa);
+  }
   .topbar {
-    height: 54px; padding: 0 16px;
-    background: #0b0f19;
-    border-bottom: 1px solid rgba(255,255,255,0.08);
+    height: 58px; padding: 0 18px;
+    background: rgba(255, 255, 255, 0.80);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid rgba(15, 23, 42, 0.08);
     display: flex; align-items: center; gap: 10px;
   }
-  .brand { display: flex; align-items: center; gap: 9px; margin-right: 6px; }
+  .brand { display: flex; align-items: center; gap: 9px; margin-right: 4px; }
   .badge {
-    width: 28px; height: 28px; border-radius: 8px;
-    background: rgba(56,189,248,0.14); border: 1px solid rgba(56,189,248,0.35);
-    color: #38bdf8; font-weight: 800; font-size: 13px;
+    width: 30px; height: 30px; border-radius: 9px;
+    background: linear-gradient(135deg, #0284c7, #10b981);
+    color: #fff; font-weight: 800; font-size: 13px;
     display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 3px 10px rgba(2,132,199,0.22);
   }
-  .brand-name { font-size: 13.5px; font-weight: 700; color: #f8fafc; }
+  .brand-name { font-size: 13.5px; font-weight: 700; color: #0f172a; }
   .brand-sub { font-size: 10px; color: #64748b; }
   .pill {
-    font-size: 10px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
-    background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.3); color: #34d399;
+    font-size: 10px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+    background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.30); color: #047857;
     white-space: nowrap;
   }
   .stats-pill {
-    font-size: 11px; padding: 4px 10px; border-radius: 999px;
-    background: #0d111a; border: 1px solid rgba(255,255,255,0.08); color: #94a3b8;
+    font-size: 11px; font-weight: 600; padding: 5px 11px; border-radius: 999px;
+    background: rgba(255,255,255,0.85); border: 1px solid rgba(15,23,42,0.08); color: #334155;
     white-space: nowrap;
   }
   .search-wrap { flex: 1; display: flex; gap: 8px; }
   select, input {
-    height: 36px; border-radius: 9px;
-    border: 1px solid rgba(255,255,255,0.1);
-    background: #07090f; color: #f8fafc;
+    height: 36px; border-radius: 10px;
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    background: rgba(255, 255, 255, 0.92); color: #0f172a;
     padding: 0 12px; font-size: 12.5px; outline: none;
   }
-  input:focus { border-color: #38bdf8; }
+  input:focus { border-color: #0284c7; box-shadow: 0 0 0 3px rgba(2,132,199,0.12); }
   #queryInput { flex: 1; }
   .btn {
-    height: 36px; padding: 0 14px; border-radius: 9px;
-    border: 1px solid rgba(255,255,255,0.1);
-    background: #0d111a; color: #e2e8f0;
+    height: 36px; padding: 0 14px; border-radius: 10px;
+    border: 1px solid rgba(15, 23, 42, 0.10);
+    background: rgba(255, 255, 255, 0.90); color: #0f172a;
     font-size: 12px; font-weight: 600; cursor: pointer;
     transition: all 0.15s; white-space: nowrap;
   }
-  .btn:hover { background: #151c2c; border-color: rgba(255,255,255,0.22); }
-  .btn.primary { background: rgba(14,165,233,0.18); border-color: rgba(56,189,248,0.45); color: #7dd3fc; }
-  .btn.exec { background: rgba(16,185,129,0.16); border-color: rgba(16,185,129,0.42); color: #6ee7b7; }
+  .btn:hover { background: #ffffff; border-color: rgba(15, 23, 42, 0.25); }
+  .btn.primary { background: linear-gradient(135deg, #0284c7, #0ea5e9); border: none; color: #ffffff; }
+  .btn.exec { background: linear-gradient(135deg, #059669, #10b981); border: none; color: #ffffff; }
   .main {
     flex: 1; display: grid; grid-template-columns: 1.45fr 1fr; gap: 14px;
-    padding: 14px 16px; overflow: hidden;
+    padding: 14px 18px; overflow: hidden;
   }
   .panel {
-    background: #0d111a;
-    border: 1px solid rgba(255,255,255,0.07);
-    border-radius: 12px; display: flex; flex-direction: column; overflow: hidden;
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(14px);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 14px; display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
   }
   .panel-hdr {
-    padding: 11px 14px;
-    border-bottom: 1px solid rgba(255,255,255,0.06);
+    padding: 12px 15px;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.07);
     display: flex; align-items: center; justify-content: space-between;
-    font-size: 12px; font-weight: 700; color: #cbd5e1;
+    font-size: 12.5px; font-weight: 700; color: #0f172a;
   }
-  .panel-body { flex: 1; padding: 12px 14px; overflow-y: auto; }
+  .panel-body { flex: 1; padding: 13px 15px; overflow-y: auto; }
   .chips { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
   .chip {
     padding: 6px 12px; border-radius: 999px;
-    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
-    color: #cbd5e1; font-size: 11.5px; cursor: pointer;
+    background: rgba(255,255,255,0.85); border: 1px solid rgba(15,23,42,0.10);
+    color: #334155; font-size: 11.5px; font-weight: 600; cursor: pointer;
   }
-  .chip:hover { border-color: #38bdf8; color: #fff; }
+  .chip:hover { border-color: #0284c7; color: #0284c7; background: #ffffff; }
   .res-card {
-    background: #07090f; border: 1px solid rgba(255,255,255,0.07);
-    border-radius: 10px; padding: 11px 13px; margin-bottom: 9px;
-    cursor: pointer; transition: border-color 0.15s;
+    background: rgba(255,255,255,0.88); border: 1px solid rgba(15,23,42,0.08);
+    border-radius: 11px; padding: 11px 13px; margin-bottom: 9px;
+    cursor: pointer; transition: all 0.15s;
   }
-  .res-card:hover { border-color: rgba(56,189,248,0.45); }
-  .res-title { font-size: 13px; font-weight: 700; color: #7dd3fc; margin-bottom: 3px; }
-  .res-url { font-size: 10.5px; color: #10b981; margin-bottom: 4px; word-break: break-all; }
-  .res-snip { font-size: 12px; color: #94a3b8; line-height: 1.4; }
+  .res-card:hover { border-color: #0284c7; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(2,132,199,0.08); }
+  .res-title { font-size: 13px; font-weight: 700; color: #0369a1; margin-bottom: 3px; }
+  .res-url { font-size: 10.5px; color: #059669; margin-bottom: 4px; word-break: break-all; }
+  .res-snip { font-size: 12px; color: #475569; line-height: 1.45; }
   .cmd-row { display: flex; gap: 8px; margin-bottom: 10px; }
   #cmdInput { flex: 1; }
   pre#cmdOut {
-    flex: 1; background: #07090f;
-    border: 1px solid rgba(255,255,255,0.07);
-    border-radius: 10px; padding: 11px;
+    flex: 1; background: rgba(248, 250, 252, 0.92);
+    border: 1px solid rgba(15, 23, 42, 0.09);
+    border-radius: 10px; padding: 12px;
     font-family: Consolas, monospace; font-size: 11.5px;
-    color: #a7f3d0; white-space: pre-wrap; word-break: break-word;
+    color: #0f172a; white-space: pre-wrap; word-break: break-word;
     overflow-y: auto; min-height: 180px;
   }
   .muted { color: #64748b; font-size: 12px; }
-  .spinner { color: #38bdf8; font-size: 12px; font-weight: 600; }
+  .spinner { color: #0284c7; font-size: 12px; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -222,7 +234,7 @@ _BROWSER_UI_HTML = """<!DOCTYPE html>
         <div class="brand-sub" id="epSub">Global Relay</div>
       </div>
     </div>
-    <div class="pill">ONLINE</div>
+    <div class="pill">&#9679; ONLINE</div>
     <div class="stats-pill" id="sysStats">CPU -- · RAM --</div>
 
     <div class="search-wrap">
@@ -232,14 +244,14 @@ _BROWSER_UI_HTML = """<!DOCTYPE html>
         <option value="bing">Bing</option>
       </select>
       <input id="queryInput" placeholder="Search the web or open URL (e.g. github.com)..." onkeydown="if(event.key==='Enter') doSearch()" />
-      <button class="btn primary" onclick="doSearch()">Search / Open</button>
+      <button class="btn primary" onclick="doSearch()">&#128269; Search / Open</button>
     </div>
   </div>
 
   <div class="main">
     <div class="panel">
       <div class="panel-hdr">
-        <span>Web Search &amp; Live Browser</span>
+        <span>&#127760; Web Search &amp; Live Browser</span>
         <span id="searchStatus" class="muted">Ready</span>
       </div>
       <div class="panel-body">
@@ -251,22 +263,22 @@ _BROWSER_UI_HTML = """<!DOCTYPE html>
           <div class="chip" onclick="openSite('https://www.youtube.com')">YouTube</div>
         </div>
         <div id="resultsBox">
-          <div class="muted">Enter any search query above to view instant results here, or enter a URL to open it in a dedicated Chromium WebView tab.</div>
+          <div class="muted">Search any topic above to view instant results here, or click any card / enter a URL to open it in a dedicated Chromium browser window.</div>
         </div>
       </div>
     </div>
 
     <div class="panel">
       <div class="panel-hdr">
-        <span>Remote OS &amp; Command Console</span>
+        <span>&#9889; Remote OS &amp; Command Console</span>
         <span id="cmdStatus" class="muted">Idle</span>
       </div>
       <div class="panel-body" style="display:flex; flex-direction:column;">
         <div class="cmd-row">
           <input id="cmdInput" placeholder="Run command (e.g. dir, ipconfig, python --version)..." onkeydown="if(event.key==='Enter') runCmd()" />
-          <button class="btn exec" onclick="runCmd()">Execute</button>
+          <button class="btn exec" onclick="runCmd()">&#9654; Execute</button>
         </div>
-        <pre id="cmdOut">Ready to execute commands asynchronously (non-blocking)...</pre>
+        <pre id="cmdOut">Ready to execute commands asynchronously (zero UI freeze)...</pre>
       </div>
     </div>
   </div>
@@ -281,14 +293,14 @@ _BROWSER_UI_HTML = """<!DOCTYPE html>
     const q = document.getElementById("queryInput").value.trim();
     const eng = document.getElementById("engine").value;
     if (!q || !window.pywebview?.api) return;
-    document.getElementById("searchStatus").innerHTML = '<span class="spinner">Loading...</span>';
+    document.getElementById("searchStatus").innerHTML = '<span class="spinner">Searching...</span>';
     await window.pywebview.api.start_search(q, eng);
   }
 
   async function openSite(url) {
     if (!window.pywebview?.api) return;
-    document.getElementById("searchStatus").innerHTML = '<span class="spinner">Opening tab...</span>';
-    await window.pywebview.api.open_url_window(url);
+    document.getElementById("searchStatus").innerHTML = '<span class="spinner">Opening browser...</span>';
+    await window.pywebview.api.open_url_external(url);
   }
 
   async function runCmd() {
@@ -338,7 +350,7 @@ _BROWSER_UI_HTML = """<!DOCTYPE html>
     window._lastSearchSeq = -1;
     window._lastCmdSeq = -1;
     pollState();
-    setInterval(pollState, 600);
+    setInterval(pollState, 700);
   });
 </script>
 </body>
@@ -396,30 +408,26 @@ class _BrowserAPI:
                 "cmd_output": self._cmd_output,
             }
 
-    def open_url_window(self, raw_url: str) -> None:
+    def open_url_external(self, raw_url: str) -> None:
         url = resolve_navigation_target(raw_url, "duckduckgo")
         if not url:
             return
 
         def _open() -> None:
             try:
-                import webview  # type: ignore
-                webview.create_window(
-                    f"KeevGO Web — {url[:48]}",
-                    url=url,
-                    width=1180,
-                    height=760,
-                    background_color="#07090f",
-                )
+                edge = shutil.which("msedge") or r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+                if os.name == "nt" and os.path.isfile(edge):
+                    subprocess.Popen([edge, f"--app={url}"], creationflags=0x00000008)
+                else:
+                    webbrowser.open(url, new=2)
+                with self._lock:
+                    self._search_status = "Opened in browser"
+                    self._search_seq += 1
             except Exception as exc:
                 with self._lock:
                     self._search_error = f"Failed to open URL: {exc}"
                     self._search_status = "Error"
                     self._search_seq += 1
-                return
-            with self._lock:
-                self._search_status = "Opened tab"
-                self._search_seq += 1
 
         threading.Thread(target=_open, daemon=True).start()
 
@@ -428,15 +436,14 @@ class _BrowserAPI:
         if not q:
             return
         if _is_direct_url(q):
-            self.open_url_window(q)
+            self.open_url_external(q)
             return
 
         def _worker() -> None:
             try:
                 items = _fetch_ddg_results(q)
                 if not items:
-                    fallback_url = resolve_navigation_target(q, engine)
-                    self.open_url_window(fallback_url)
+                    self.open_url_external(resolve_navigation_target(q, engine))
                     return
                 with self._lock:
                     self._search_results = items
@@ -497,7 +504,7 @@ def run_ai_browser(endpoint: str = "Global Relay", state_file: Optional[str] = N
         js_api=api,
         width=1240,
         height=780,
-        background_color="#07090f",
+        background_color="#eef4fb",
     )
     api.main_win = win
     webview.start()
