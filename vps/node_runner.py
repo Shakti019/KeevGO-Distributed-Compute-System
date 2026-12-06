@@ -153,13 +153,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                                     "action": "screen.frame",
                                     "step_id": "screen_stream",
                                     "status": "accepted",
-                                    "stdout": json.dumps({
-                                        "ok": True,
-                                        "b64_jpeg": f_res.b64_jpeg,
-                                        "width": f_res.width,
-                                        "height": f_res.height,
-                                        "method": f_res.method,
-                                    }),
+                                    "stdout": f_res.b64_jpeg,
                                     "stderr": "",
                                 }
                                 async with ws_send_lock:

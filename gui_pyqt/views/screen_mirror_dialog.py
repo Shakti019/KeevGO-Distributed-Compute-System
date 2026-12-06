@@ -413,6 +413,12 @@ class ScreenMirrorWindow(QDialog):
 
         self._frame_in_flight = False
         b64_data = resp.get("stdout", "").strip()
+        if b64_data.startswith("{"):
+            try:
+                parsed = json.loads(b64_data)
+                b64_data = str(parsed.get("b64_jpeg") or "").strip()
+            except Exception:
+                pass
         if b64_data:
             self._render_b64_frame(b64_data)
 
