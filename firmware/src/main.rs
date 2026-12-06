@@ -29,8 +29,8 @@ fn main() -> Status {
     let wdog = hw::watchdog::configure_watchdog(120);
     let sb = hw::secure_boot::probe_secure_boot();
     println!(
-        "[SYS]  Brand={} | Model={} | BIOS={} | SMBIOS={}.{}",
-        mfg.trim(), prod.trim(), bios.trim(), sys.major_ver, sys.minor_ver
+        "[SYS]  Arch={} | Brand={} | Model={} | BIOS={} | SMBIOS={}.{}",
+        hw::arch::target_arch_name(), mfg.trim(), prod.trim(), bios.trim(), sys.major_ver, sys.minor_ver
     );
     println!(
         "[RTC]  {:04}-{:02}-{:02} {:02}:{:02}:{:02} (UEFI_RTC={}) | Watchdog={} ({}s) | SecureBoot={} (SetupMode={})",
@@ -129,10 +129,27 @@ fn main() -> Status {
         nvme.ota_ab_ready
     );
 
-    // 7. SMBus/I2C & Embedded Controller (EC) Sensors
-    let sens = hw::sensors::probe_all_sensors(acpi.ec_present, &devs[..n_devs]);
+    // 7. SMBus/I2C, Brand-Aware EC & Platform Sensors + Silicon/IOMMU/Buses/ExtStorage
+    let sens = hw::sensors::probe_all_sensors(acpi.ec_present, mfg.trim(), &devs[..n_devs]);
+    let sil = hw::silicon::probe_silicon(&cpu, acpi.lapic_addr);
+    let iommu = hw::mem_iommu::probe_mem_and_iommu();
+    let st_ext = hw::storage_ext::probe_extended_storage(&devs[..n_devs]);
+    let buses = hw::buses::probe_buses(&devs[..n_devs]);
+    let net_hw = hw::net_hw::probe_network_hardware(&devs[..n_devs]);
     println!(
-        "[SENS] EC_Active={} (Bat={:?}%, mAh={:?}, AC={:?}, Fan={:?}%/{:?}RPM, Board={:?}C, VRM={:?}C, LidClosed={:?}) | SMBus={} (IO=0x{:x}, Addrs={}, Temp={:?}C, ALS={}, SmartBat={})",
+        "[SIL]  IDT(base=0x{:x}, entries={}) | HPET={} ({}fs) | IOAPIC={} | TSC_kHz={} | VMX/SVM={} | HWP={} | SPEC_CTRL={}",
+        sil.idt.base, sil.idt.entries, sil.apic.hpet_present, sil.apic.hpet_period_fs,
+        sil.apic.ioapic_id, sil.apic.tsc_khz, sil.apic.vtx_or_svm, sil.apic.hwp_or_cppc, sil.apic.spec_ctrl
+    );
+    println!(
+        "[IO/B] CR3=0x{:x} | DMAR={} IVRS={} SRAT={} | AHCI={} (Ports=0x{:x}) VMD={} SDHCI={} GPT={} ({} parts) | TBT={} COM1={} LPSS_UART={} PCI_Caps={}",
+        iommu.cr3_root, iommu.iommu_dmar, iommu.iommu_ivrs, iommu.srat_numa,
+        st_ext.ahci_present, st_ext.ahci_ports_impl, st_ext.intel_vmd_present, st_ext.sdhci_present,
+        st_ext.gpt_detected, st_ext.gpt_partitions,
+        buses.thunderbolt_nhi, buses.serial_com1_ready, buses.pcie_lpss_uart, buses.pcie_cap_count
+    );
+    println!(
+        "[SENS] EC_Active={} (Bat={:?}%, mAh={:?}, AC={:?}, Fan={:?}%/{:?}RPM, Board={:?}C, VRM={:?}C, LidClosed={:?}) | SMBus={} (IO=0x{:x}, Addrs={}, Temp={:?}C, ALS={}, SmartBat={}) | SIO=0x{:04x} I2C_HID={} CSME={} PSP={} | NIC_HW={} BT={} WWAN={}",
         sens.ec.ec_active,
         sens.ec.battery_pct,
         sens.ec.battery_mah,
@@ -147,7 +164,14 @@ fn main() -> Status {
         sens.smbus.responding_addrs,
         sens.smbus.thermistor_temp_c,
         sens.smbus.als_detected,
-        sens.smbus.smart_battery_detected
+        sens.smbus.smart_battery_detected,
+        sens.platform.superio_chip_id,
+        sens.platform.i2c_hid_present,
+        sens.platform.intel_csme_heci,
+        sens.platform.amd_psp,
+        net_hw.wired_nic_driver,
+        net_hw.bluetooth_hci,
+        net_hw.cellular_wwan
     );
 
     // 8. Hardware-Specific Peripherals (GPU, Wi-Fi, USB xHCI, HDA Audio)

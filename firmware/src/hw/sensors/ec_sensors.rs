@@ -75,9 +75,33 @@ pub fn ec_read_byte(offset: u8) -> Option<u8> {
     Some(unsafe { inb(EC_DATA_PORT) })
 }
 
-/// Probes standard ACPI EC sensor offsets: battery fuel gauge, fan PWM/RPM,
-/// motherboard/VRM thermistors, ALS, and Hall-effect lid sensor.
-pub fn probe_ec_sensors(ec_present: bool) -> EcSensorTelemetry {
+pub struct EcProfile {
+    pub brand: &'static str,
+    pub power_flags: u8,
+    pub bat_pct: u8,
+    pub bat_mah_lo: u8,
+    pub fan_pwm: u8,
+    pub fan_rpm_lo: u8,
+    pub board_temp: u8,
+    pub vrm_temp: u8,
+    pub als: u8,
+}
+
+/// Selects a brand-specific EC offset profile with safe Generic fallback.
+pub fn select_ec_profile(smbios_mfg: &str) -> EcProfile {
+    if smbios_mfg.contains("Dell") {
+        EcProfile { brand: "Dell", power_flags: 0x03, bat_pct: 0xA4, bat_mah_lo: 0xA6, fan_pwm: 0x93, fan_rpm_lo: 0x94, board_temp: 0x78, vrm_temp: 0x7A, als: 0xB0 }
+    } else if smbios_mfg.contains("HP") || smbios_mfg.contains("Hewlett") {
+        EcProfile { brand: "HP", power_flags: 0x03, bat_pct: 0xA0, bat_mah_lo: 0xA2, fan_pwm: 0x2E, fan_rpm_lo: 0x30, board_temp: 0x70, vrm_temp: 0x72, als: 0xB0 }
+    } else if smbios_mfg.contains("LENOVO") || smbios_mfg.contains("Lenovo") {
+        EcProfile { brand: "Lenovo", power_flags: 0x3B, bat_pct: 0xA4, bat_mah_lo: 0xA6, fan_pwm: 0x2F, fan_rpm_lo: 0x84, board_temp: 0x78, vrm_temp: 0x7A, als: 0xB0 }
+    } else {
+        EcProfile { brand: "Generic", power_flags: 0x03, bat_pct: 0xA4, bat_mah_lo: 0xA6, fan_pwm: 0x93, fan_rpm_lo: 0x94, board_temp: 0x78, vrm_temp: 0x7A, als: 0xB0 }
+    }
+}
+
+/// Probes brand-aware ACPI EC sensor offsets with strict range validation.
+pub fn probe_ec_sensors(ec_present: bool, smbios_mfg: &str) -> EcSensorTelemetry {
     let mut out = EcSensorTelemetry {
         ec_active: false,
         battery_pct: None,
@@ -95,47 +119,49 @@ pub fn probe_ec_sensors(ec_present: bool) -> EcSensorTelemetry {
         return out;
     }
 
+    let prof = select_ec_profile(smbios_mfg);
+
     // Verify EC responds to a standard read before querying sensor offsets
-    let Some(power_flags) = ec_read_byte(0x03) else {
+    let Some(power_flags) = ec_read_byte(prof.power_flags) else {
         return out;
     };
     out.ec_active = true;
     out.ac_online = Some((power_flags & 0x01) != 0);
     out.lid_closed = Some((power_flags & 0x04) != 0);
 
-    if let Some(pct) = ec_read_byte(0xA4) {
+    if let Some(pct) = ec_read_byte(prof.bat_pct) {
         if pct <= 100 {
             out.battery_pct = Some(pct);
         }
     }
-    if let (Some(lo), Some(hi)) = (ec_read_byte(0xA6), ec_read_byte(0xA7)) {
+    if let (Some(lo), Some(hi)) = (ec_read_byte(prof.bat_mah_lo), ec_read_byte(prof.bat_mah_lo.saturating_add(1))) {
         let mah = ((hi as u16) << 8) | (lo as u16);
         if mah > 0 && mah < 20000 {
             out.battery_mah = Some(mah);
         }
     }
-    if let Some(pwm) = ec_read_byte(0x93) {
+    if let Some(pwm) = ec_read_byte(prof.fan_pwm) {
         if pwm <= 100 {
             out.fan_pwm_pct = Some(pwm);
         }
     }
-    if let (Some(lo), Some(hi)) = (ec_read_byte(0x94), ec_read_byte(0x95)) {
+    if let (Some(lo), Some(hi)) = (ec_read_byte(prof.fan_rpm_lo), ec_read_byte(prof.fan_rpm_lo.saturating_add(1))) {
         let rpm = ((hi as u16) << 8) | (lo as u16);
         if rpm < 15000 {
             out.fan_rpm = Some(rpm);
         }
     }
-    if let Some(t_board) = ec_read_byte(0x78) {
+    if let Some(t_board) = ec_read_byte(prof.board_temp) {
         if t_board > 5 && t_board < 125 {
             out.board_temp_c = Some(t_board);
         }
     }
-    if let Some(t_vrm) = ec_read_byte(0x7A) {
+    if let Some(t_vrm) = ec_read_byte(prof.vrm_temp) {
         if t_vrm > 5 && t_vrm < 135 {
             out.vrm_temp_c = Some(t_vrm);
         }
     }
-    if let Some(als) = ec_read_byte(0xB0) {
+    if let Some(als) = ec_read_byte(prof.als) {
         out.als_lux = Some(als);
     }
 
