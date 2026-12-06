@@ -16,6 +16,7 @@ pub struct GpuProbe {
     pub vendor_id: u16,
     pub device_id: u16,
     pub bar0_mmio: u64,
+    pub pmc_boot_id: u32,
     pub compute_capable: bool,
 }
 
@@ -38,6 +39,7 @@ pub fn probe_gpu(devs: &[PciDeviceInfo]) -> GpuProbe {
         vendor_id: 0,
         device_id: 0,
         bar0_mmio: 0,
+        pmc_boot_id: 0,
         compute_capable: false,
     };
 
@@ -62,6 +64,10 @@ pub fn probe_gpu(devs: &[PciDeviceInfo]) -> GpuProbe {
             let bar0 = if is_64bit { base_lo | ((bar0_hi as u64) << 32) } else { base_lo };
             if bar0 != 0 && bar0 != 0xFFFF_FFFF_FFFF_FFF0 {
                 out.bar0_mmio = bar0;
+                // Read NVIDIA PMC_BOOT_0 (0x0000) or AMD/Intel/QEMU device MMIO ID
+                if matches!(out.vendor, GpuVendor::Nvidia | GpuVendor::Amd | GpuVendor::Intel) {
+                    out.pmc_boot_id = unsafe { core::ptr::read_volatile(bar0 as *const u32) };
+                }
             }
             // Prefer discrete NVIDIA/AMD GPU if multiple display adapters exist
             if matches!(out.vendor, GpuVendor::Nvidia | GpuVendor::Amd) {

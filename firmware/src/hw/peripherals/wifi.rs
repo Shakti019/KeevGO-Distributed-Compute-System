@@ -6,6 +6,8 @@ pub struct WifiProbe {
     pub device_id: u16,
     pub vendor_name: &'static str,
     pub bar0_mmio: u64,
+    pub hw_rev: u32,
+    pub fw_dma_ready: bool,
 }
 
 /// Probes PCI Wireless Network Controllers (class 0x02, subclass 0x80).
@@ -16,6 +18,8 @@ pub fn probe_wifi(devs: &[PciDeviceInfo]) -> WifiProbe {
         device_id: 0,
         vendor_name: "None",
         bar0_mmio: 0,
+        hw_rev: 0,
+        fw_dma_ready: false,
     };
 
     for d in devs {
@@ -38,6 +42,11 @@ pub fn probe_wifi(devs: &[PciDeviceInfo]) -> WifiProbe {
             let bar0 = if is_64bit { base_lo | ((bar0_hi as u64) << 32) } else { base_lo };
             if bar0 != 0 && bar0 != 0xFFFF_FFFF_FFFF_FFF0 {
                 out.bar0_mmio = bar0;
+                // Intel CSR_HW_REV (BAR0 + 0x028) or Realtek SYS_CFG (BAR0 + 0x000)
+                let rev_off = if d.vendor_id == 0x8086 { 0x028 } else { 0x000 };
+                let hw_rev = unsafe { core::ptr::read_volatile((bar0 + rev_off) as *const u32) };
+                out.hw_rev = hw_rev;
+                out.fw_dma_ready = hw_rev != 0xFFFF_FFFF && hw_rev != 0;
             }
             break;
         }

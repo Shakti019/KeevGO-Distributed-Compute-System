@@ -96,7 +96,7 @@ fn main() -> Status {
     // 6. NVMe MMIO, DMA Queues, Encrypted Block & Universal UEFI BlockIO Storage
     let nvme = hw::nvme::probe_nvme(&devs[..n_devs], &sec.node_hash);
     println!(
-        "[DISK] NVMe={} (BAR0=0x{:x}, v{}.{}, Ready={}, DMA_Q={}, DSTRD={}B) | BlockDevs={} | Total={} MB | RawReadOK={} | EncBlockOK={}",
+        "[DISK] NVMe={} (BAR0=0x{:x}, v{}.{}, Ready={}, DMA_Q={}, DSTRD={}B) | BlockDevs={} | Total={} MB | RawReadOK={} | EncBlockOK={} | OTA_AB={}",
         nvme.present,
         nvme.bar0_phys,
         nvme.version_major,
@@ -107,7 +107,8 @@ fn main() -> Status {
         nvme.block_devices,
         nvme.total_storage_mb,
         nvme.raw_read_ok,
-        nvme.encrypted_block_ok
+        nvme.encrypted_block_ok,
+        nvme.ota_ab_ready
     );
 
     // 7. SMBus/I2C & Embedded Controller (EC) Sensors
@@ -134,25 +135,29 @@ fn main() -> Status {
     // 8. Hardware-Specific Peripherals (GPU, Wi-Fi, USB xHCI, HDA Audio)
     let periph = hw::peripherals::probe_peripherals(&devs[..n_devs]);
     println!(
-        "[PERI] GPU={} ({} {:04x}:{:04x}, BAR0=0x{:x}, Compute={}) | WiFi={} ({} {:04x}:{:04x}) | xHCI={} (v{:04x}, Ports={}, Slots={}) | HDA={} (v{}.{}, Codecs=0x{:x})",
+        "[PERI] GPU={} ({} {:04x}:{:04x}, BAR0=0x{:x}, ID=0x{:08x}, Compute={}) | WiFi={} ({} {:04x}:{:04x}, FW_DMA={}) | xHCI={} (v{:04x}, Ports={}, Slots={}, Ring=0x{:x}) | HDA={} (v{}.{}, Codecs=0x{:x}, CORB={})",
         periph.gpu.present,
         hw::peripherals::gpu::vendor_label(periph.gpu.vendor),
         periph.gpu.vendor_id,
         periph.gpu.device_id,
         periph.gpu.bar0_mmio,
+        periph.gpu.pmc_boot_id,
         periph.gpu.compute_capable,
         periph.wifi.present,
         periph.wifi.vendor_name,
         periph.wifi.vendor_id,
         periph.wifi.device_id,
+        periph.wifi.fw_dma_ready,
         periph.usb_audio.xhci_present,
         periph.usb_audio.xhci_version,
         periph.usb_audio.xhci_max_ports,
         periph.usb_audio.xhci_max_slots,
+        periph.usb_audio.xhci_cmd_ring_phys,
         periph.usb_audio.hda_present,
         periph.usb_audio.hda_version_maj,
         periph.usb_audio.hda_version_min,
-        periph.usb_audio.hda_codec_mask
+        periph.usb_audio.hda_codec_mask,
+        periph.usb_audio.hda_corb_ready
     );
 
     // 9. Display Framebuffer (GOP) & Input HID

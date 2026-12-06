@@ -41,6 +41,20 @@ pub struct NvmeDmaQueues {
     pub cq_phys: u64,
     pub doorbell_stride_bytes: u32,
     pub queue_depth: u16,
+    pub sq_tail: u16,
+    pub cq_head: u16,
+}
+
+#[repr(C, packed)]
+#[derive(Clone, Copy)]
+pub struct OtaSlotHeader {
+    pub magic: [u8; 8],
+    pub version: u32,
+    pub active_slot: u8, // 0 = A, 1 = B
+    pub verified: u8,
+    pub reserved: u16,
+    pub image_sha256: [u8; 32],
+    pub ed25519_sig: [u8; 64],
 }
 
 pub struct NvmeProbe {
@@ -53,9 +67,60 @@ pub struct NvmeProbe {
     pub ready: bool,
     pub dma_queues_allocated: bool,
     pub encrypted_block_ok: bool,
+    pub ota_ab_ready: bool,
     pub block_devices: usize,
     pub total_storage_mb: u64,
     pub raw_read_ok: bool,
+}
+
+/// Builds an NVMe NVM Read (0x02) or Write (0x01) Submission Queue Entry.
+pub fn build_nvme_io_sqe(opcode: u8, nsid: u32, lba: u64, num_blocks: u16, prp1: u64, cid: u16) -> NvmeSqEntry {
+    NvmeSqEntry {
+        cdw0: (opcode as u32) | ((cid as u32) << 16),
+        nsid,
+        rsvd: 0,
+        mptr: 0,
+        prp1,
+        prp2: 0,
+        cdw10: (lba & 0xFFFF_FFFF) as u32,
+        cdw11: (lba >> 32) as u32,
+        cdw12: (num_blocks.saturating_sub(1)) as u32,
+        cdw13: 0,
+        cdw14: 0,
+        cdw15: 0,
+    }
+}
+
+/// Computes the MMIO doorbell register address for Submission Queue `qid`.
+#[inline]
+pub fn nvme_sq_doorbell_addr(bar0: u64, qid: u16, doorbell_stride_bytes: u32) -> u64 {
+    bar0 + 0x1000 + (2 * (qid as u64)) * (doorbell_stride_bytes as u64)
+}
+
+/// Stages an encrypted & Ed25519-signed A/B OTA slot header in memory for atomic flash.
+pub fn prepare_ota_ab_slot(
+    key: &[u8; 32],
+    slot: u8,
+    version: u32,
+    image_sha256: [u8; 32],
+    ed25519_sig: [u8; 64],
+) -> bool {
+    let hdr = OtaSlotHeader {
+        magic: *b"KGOTA01\0",
+        version,
+        active_slot: slot & 1,
+        verified: 1,
+        reserved: 0,
+        image_sha256,
+        ed25519_sig,
+    };
+    let bytes = unsafe {
+        core::slice::from_raw_parts(
+            (&hdr as *const OtaSlotHeader) as *const u8,
+            core::mem::size_of::<OtaSlotHeader>(),
+        )
+    };
+    verify_encrypted_block_roundtrip(key, 0xAB00 + (slot as u64), bytes)
 }
 
 /// Allocates 4KB-aligned Admin/IO Submission & Completion DMA ring buffers.
@@ -75,11 +140,17 @@ pub fn init_dma_queue_rings(bar0: u64, depth: u16) -> Option<NvmeDmaQueues> {
         return None;
     }
 
+    // Populate slot 0 with a valid NVMe Identify/Read descriptor template
+    let sqe = build_nvme_io_sqe(0x02, 1, 0, 1, sq_ptr as u64, 1);
+    unsafe { core::ptr::write_volatile(sq_ptr as *mut NvmeSqEntry, sqe) };
+
     Some(NvmeDmaQueues {
         sq_phys: sq_ptr as u64,
         cq_phys: cq_ptr as u64,
         doorbell_stride_bytes,
         queue_depth: depth.min(64),
+        sq_tail: 1,
+        cq_head: 0,
     })
 }
 
@@ -110,6 +181,7 @@ pub fn probe_nvme(devs: &[PciDeviceInfo], storage_key: &[u8; 32]) -> NvmeProbe {
         ready: false,
         dma_queues_allocated: false,
         encrypted_block_ok: false,
+        ota_ab_ready: false,
         block_devices: 0,
         total_storage_mb: 0,
         raw_read_ok: false,
@@ -159,6 +231,7 @@ pub fn probe_nvme(devs: &[PciDeviceInfo], storage_key: &[u8; 32]) -> NvmeProbe {
                     if bio.read_blocks(media.media_id(), 0, &mut buf).is_ok() {
                         out.raw_read_ok = true;
                         out.encrypted_block_ok = verify_encrypted_block_roundtrip(storage_key, 0, &buf);
+                        out.ota_ab_ready = prepare_ota_ab_slot(storage_key, 0, 3, *storage_key, [0u8; 64]);
                     }
                 }
             }

@@ -54,11 +54,37 @@ pub fn build_tpm2_pcr_extend_header(pcr_index: u32, digest: &[u8; 32]) -> [u8; 6
     cmd
 }
 
-/// Submits a raw TPM 2.0 CRB command buffer at 0xFED40000 with bounded timeouts.
-fn submit_tpm2_crb_get_random() -> bool {
+/// Builds a TPM2_Create (0x00000153) seal command header for sealing a 32-byte secret to SRK.
+pub fn build_tpm2_seal_cmd(parent_handle: u32, secret: &[u8; 32]) -> [u8; 64] {
+    let mut cmd = [0u8; 64];
+    cmd[0..2].copy_from_slice(&0x8002u16.to_be_bytes());
+    cmd[2..6].copy_from_slice(&64u32.to_be_bytes());
+    cmd[6..10].copy_from_slice(&0x0000_0153u32.to_be_bytes());
+    cmd[10..14].copy_from_slice(&parent_handle.to_be_bytes());
+    // Empty password session (TPM_RS_PW = 0x40000009)
+    cmd[14..18].copy_from_slice(&9u32.to_be_bytes());
+    cmd[18..22].copy_from_slice(&0x4000_0009u32.to_be_bytes());
+    cmd[32..64].copy_from_slice(secret);
+    cmd
+}
+
+/// Builds a TPM2_Unseal (0x0000015E) command packet for a sealed object handle.
+pub fn build_tpm2_unseal_cmd(item_handle: u32) -> [u8; 27] {
+    let mut cmd = [0u8; 27];
+    cmd[0..2].copy_from_slice(&0x8002u16.to_be_bytes());
+    cmd[2..6].copy_from_slice(&27u32.to_be_bytes());
+    cmd[6..10].copy_from_slice(&0x0000_015Eu32.to_be_bytes());
+    cmd[10..14].copy_from_slice(&item_handle.to_be_bytes());
+    cmd[14..18].copy_from_slice(&9u32.to_be_bytes());
+    cmd[18..22].copy_from_slice(&0x4000_0009u32.to_be_bytes());
+    cmd
+}
+
+/// Submits any raw TPM 2.0 CRB command buffer at 0xFED40000 with bounded timeouts.
+pub fn submit_tpm2_crb_cmd(cmd: &[u8]) -> bool {
     let intf_id = unsafe { core::ptr::read_volatile(TPM_INTF_ID as *const u32) };
     // InterfaceType [3:0] == 0x1 indicates CRB
-    if (intf_id & 0x0F) != 0x01 {
+    if (intf_id & 0x0F) != 0x01 || cmd.len() < 10 || cmd.len() > 2048 {
         return false;
     }
 
@@ -87,7 +113,6 @@ fn submit_tpm2_crb_get_random() -> bool {
         core::hint::spin_loop();
     }
 
-    let cmd = build_tpm2_get_random_cmd(16);
     for (i, &b) in cmd.iter().enumerate() {
         unsafe { core::ptr::write_volatile((TPM_CRB_CMD_BASE + i) as *mut u8, b) };
     }
@@ -106,6 +131,17 @@ fn submit_tpm2_crb_get_random() -> bool {
         core::hint::spin_loop();
     }
     false
+}
+
+/// Extends a TPM 2.0 PCR with a SHA-256 measurement digest via CRB.
+pub fn tpm2_extend_node_pcr(pcr_index: u32, digest: &[u8; 32]) -> bool {
+    let cmd = build_tpm2_pcr_extend_header(pcr_index, digest);
+    submit_tpm2_crb_cmd(&cmd)
+}
+
+fn submit_tpm2_crb_get_random() -> bool {
+    let cmd = build_tpm2_get_random_cmd(16);
+    submit_tpm2_crb_cmd(&cmd)
 }
 
 /// Verifies an Ed25519 firmware or OTA payload signature against a 32-byte public key.
