@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Cpu, Layers, LayoutGrid, Lock, LogOut, Monitor, Moon, RefreshCw, ShieldCheck, Sparkles, Sun } from "lucide-react";
+import { Layers, LayoutGrid, Lock, LogOut, Monitor, Moon, RefreshCw, ScrollText, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import { keevgoBridge } from "./bridge";
 import { AgentStudioView } from "./components/AgentStudioView";
 import { AuthConsentView } from "./components/AuthConsentView";
@@ -13,11 +13,10 @@ import { ScreenWallView } from "./components/ScreenWallView";
 import type { ActiveNode, AuthState, LogEntry, SwarmState, ThemeMode, WorkspaceTab } from "./types";
 
 const NAV_ITEMS: { id: WorkspaceTab; label: string; icon: typeof LayoutGrid }[] = [
-  { id: "fleet", label: "Fleet & Devices", icon: LayoutGrid },
-  { id: "grid", label: "Compute Grid", icon: Layers },
-  { id: "studio", label: "Agent Studio", icon: Sparkles },
-  { id: "screen", label: "Screen Wall", icon: Monitor },
-  { id: "models", label: "Models & Logs", icon: Cpu },
+  { id: "fleet", label: "Fleet", icon: LayoutGrid },
+  { id: "grid", label: "Grid", icon: Layers },
+  { id: "studio", label: "Studio", icon: Sparkles },
+  { id: "screen", label: "Screen", icon: Monitor },
 ];
 
 export function App() {
@@ -178,15 +177,15 @@ export function App() {
             : "border-zinc-200/70 bg-white"
         }`}
       >
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2.5">
           <img
             src="./keevgo-logo.png"
             alt="KeevGO"
             className="h-8 w-8 rounded-lg object-contain"
           />
-          <span className="text-sm font-bold tracking-tight">KeevGO</span>
+          <span className="whitespace-nowrap text-sm font-bold tracking-tight">KeevGO</span>
           <span
-            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+            className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
               state.server_running
                 ? "bg-emerald-500/15 text-emerald-500"
                 : "bg-zinc-500/15 text-zinc-500"
@@ -197,7 +196,7 @@ export function App() {
         </div>
 
         <nav
-          className={`flex items-center gap-1 rounded-full border p-1 ${
+          className={`flex shrink-0 items-center gap-1 rounded-full border p-1 ${
             isDark
               ? "border-zinc-800 bg-zinc-900/90"
               : "border-zinc-200/90 bg-zinc-100/80"
@@ -213,6 +212,7 @@ export function App() {
               <button
                 key={item.id}
                 type="button"
+                title={item.label}
                 onClick={() => {
                   if (isTabLocked) {
                     pushToast("error", `${item.label} is disabled by your account policy.`);
@@ -221,7 +221,7 @@ export function App() {
                   setInspectedNode(null);
                   setActiveTab(item.id);
                 }}
-                className={`relative flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                className={`relative flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                   isTabLocked
                     ? "cursor-not-allowed opacity-45"
                     : active
@@ -238,26 +238,26 @@ export function App() {
                     className="absolute inset-0 rounded-full bg-white shadow-sm"
                   />
                 )}
-                <Icon className="relative z-10 h-3.5 w-3.5" />
-                <span className="relative z-10">{item.label}</span>
-                {isTabLocked && <Lock className="relative z-10 h-3 w-3 text-rose-500" />}
+                <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" />
+                <span className="relative z-10 hidden md:inline">{item.label}</span>
+                {isTabLocked && <Lock className="relative z-10 h-3 w-3 shrink-0 text-rose-500" />}
               </button>
             );
           })}
         </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {authState?.authenticated && (
             <div
-              className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs ${
+              className={`flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1 text-xs ${
                 isDark
                   ? "border-zinc-800 bg-zinc-900/90 text-zinc-300"
                   : "border-zinc-200 bg-white text-zinc-700 shadow-sm"
               }`}
               title={`7-day TTL: ${(authState.ttl_days_remaining ?? 0).toFixed(1)}d remaining`}
             >
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-              <span className="max-w-[140px] truncate font-medium">{authState.user?.email}</span>
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+              <span className="hidden max-w-[115px] truncate font-medium lg:inline">{authState.user?.email}</span>
               <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-blue-500">
                 {authState.controls?.plan_tier || "pro"}
               </span>
@@ -280,28 +280,37 @@ export function App() {
             </div>
           )}
 
-          <motion.button
+          <button
             type="button"
-            whileHover={{ scale: 1.03 }}
-            whileTap={{ scale: 0.96 }}
-            onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
-            className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              isDark
-                ? "border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-700"
-                : "border-zinc-200 bg-white text-zinc-700 shadow-sm hover:border-zinc-300"
+            onClick={() => {
+              setInspectedNode(null);
+              setActiveTab((prev) => (prev === "models" ? "fleet" : "models"));
+            }}
+            title="Models & System Logs"
+            className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+              activeTab === "models"
+                ? "border-sky-500 bg-sky-500/15 text-sky-500"
+                : isDark
+                ? "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700"
+                : "border-zinc-200 bg-white text-zinc-600 shadow-sm hover:border-zinc-300"
             }`}
           >
-            {isDark ? (
-              <>
-                <Sun className="h-3.5 w-3.5 text-amber-400" />
-                <span>White Mode</span>
-              </>
-            ) : (
-              <>
-                <Moon className="h-3.5 w-3.5 text-indigo-600" />
-                <span>Black Mode</span>
-              </>
-            )}
+            <ScrollText className="h-3.5 w-3.5" />
+          </button>
+
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+            title={isDark ? "Switch to White Mode" : "Switch to Black Mode"}
+            className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+              isDark
+                ? "border-zinc-800 bg-zinc-900 text-amber-400 hover:border-zinc-700"
+                : "border-zinc-200 bg-white text-indigo-600 shadow-sm hover:border-zinc-300"
+            }`}
+          >
+            {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </motion.button>
         </div>
       </header>
