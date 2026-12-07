@@ -75,6 +75,13 @@ def _fetch_json(url: str, method: str = "GET", body: dict | None = None) -> dict
         return json.loads(resp.read().decode("utf-8"))
 
 
+def compute_reconnect_delay(attempt: int) -> float:
+    """Exponential backoff with random jitter (2s..30s) to avoid 2000-node thundering herds."""
+    import random
+    base = min(30.0, 2.0 * (1.5 ** min(attempt, 8)))
+    return round(random.uniform(base * 0.5, base), 2)
+
+
 async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
     try:
         import websockets  # type: ignore
@@ -108,9 +115,11 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
 
     update_task = asyncio.create_task(_periodic_update_loop())
 
+    reconnect_attempt = 0
     while True:
         try:
-            async with websockets.connect(ws_url, ping_interval=20, ping_timeout=20) as ws:
+            async with websockets.connect(ws_url, ping_interval=30, ping_timeout=60) as ws:
+                reconnect_attempt = 0
                 from vps.tunnel_codec import MicroBatchSender, decode_tunnel_frame, enable_tcp_nodelay
                 enable_tcp_nodelay(ws)
                 snap = collect_hardware_snapshot(ws_dir)
@@ -305,9 +314,11 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
             if stream_task is not None and not stream_task.done():
                 stream_task.cancel()
                 stream_task = None
-            print(f"{RED}[RECONNECT]{RESET} Relay connection dropped ({exc}); retrying in 4s...", flush=True)
+            delay = compute_reconnect_delay(reconnect_attempt)
+            reconnect_attempt += 1
+            print(f"{RED}[RECONNECT]{RESET} Relay connection dropped ({exc}); retrying in {delay}s...", flush=True)
             await asyncio.to_thread(check_and_apply_update, relay_http_url, None, True)
-            await asyncio.sleep(4)
+            await asyncio.sleep(delay)
 
 
 def join_with_code(code: str, relay_http_url: str, auto_consent: bool = False) -> int:

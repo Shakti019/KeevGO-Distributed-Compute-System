@@ -174,7 +174,7 @@ class MasterRelayClient:
 
         while not self._stop_ev.is_set():
             try:
-                async with websockets.connect(self._relay_ws_url, ping_interval=20, ping_timeout=20) as ws:
+                async with websockets.connect(self._relay_ws_url, ping_interval=30, ping_timeout=60) as ws:
                     enable_tcp_nodelay(ws)
                     self._ws = ws
                     self._on_log("INFO", f"Global Gateway Relay online ({self._channel_id})")

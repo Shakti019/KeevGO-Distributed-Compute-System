@@ -297,7 +297,7 @@ class SHACMainWindow(QMainWindow):
         self.web_adapter.open_auth_dialog.connect(_open_auth_dialog)
         self.web_adapter.auth_completed.connect(_close_auth_dialog)
         self.web_adapter.state_json_changed.connect(
-            lambda raw: self._on_state_updated(__import__("json").loads(raw))
+            lambda raw: self._on_state_updated(__import__("json").loads(raw)) if hasattr(self, "header") else None
         )
 
         self.web_channel.registerObject("keevgoBridge", self.web_adapter)

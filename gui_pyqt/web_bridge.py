@@ -74,7 +74,11 @@ class WebBridgeAdapter(QObject):
         self._controls_timer.start()
 
         self._raw_bridge_state: Dict[str, Any] = dict(self._last_state)
-        self._relay_state_dirty.connect(self._emit_merged_state)
+        self._state_emit_timer = QTimer(self)
+        self._state_emit_timer.setSingleShot(True)
+        self._state_emit_timer.setInterval(250)
+        self._state_emit_timer.timeout.connect(self._emit_merged_state)
+        self._relay_state_dirty.connect(self._schedule_emit_merged_state)
         self._relay_task_received.connect(lambda resp: self.bridge.task_response_received.emit(resp))
         self.global_relay = MasterRelayClient(
             on_nodes_changed=lambda: self._relay_state_dirty.emit(),
@@ -97,6 +101,10 @@ class WebBridgeAdapter(QObject):
         if sess and sess.get("email"):
             self.global_relay.start(str(sess["email"]))
 
+    def _schedule_emit_merged_state(self):
+        if not self._state_emit_timer.isActive():
+            self._state_emit_timer.start()
+
     def _emit_merged_state(self):
         merged = dict(self._raw_bridge_state)
         merged["theme"] = self._last_state.get("theme", "light")
@@ -104,7 +112,8 @@ class WebBridgeAdapter(QObject):
         lan_pending = list(merged.get("pending_nodes") or [])
         g_active = self.global_relay.get_active_nodes()
         g_pending = self.global_relay.get_pending_nodes()
-        merged["active_nodes"] = lan_active + [n for n in g_active if n["id"] not in {x.get("id") for x in lan_active}]
+        seen_ids = {x.get("id") for x in lan_active}
+        merged["active_nodes"] = lan_active + [n for n in g_active if n["id"] not in seen_ids]
         merged["pending_nodes"] = lan_pending + g_pending
         self._last_state = merged
         self.compute_grid.sync_active_nodes(merged.get("active_nodes") or [])
@@ -119,20 +128,22 @@ class WebBridgeAdapter(QObject):
             self.bridge._deployed_tab_nodes.discard(nid.strip().lower())
         self._prev_online_ids = online_ids
 
-        # Auto-deploy Floating Device Tab & fetch hardware snapshot for newly connected Global Relay nodes
-        for gn in g_active:
-            gnid = str(gn.get("id") or "")
-            gname = str(gn.get("name") or gnid)
-            deploy_key = (gname or gnid).strip().lower()
-            if gnid and deploy_key not in self.bridge._deployed_tab_nodes:
-                self.bridge._deployed_tab_nodes.add(deploy_key)
-                threading.Thread(target=self.bridge.deploy_device_tab, args=(gnid,), daemon=True).start()
-            if gnid and gnid not in self._hw_deployed_nodes:
-                self._hw_deployed_nodes.add(gnid)
-                tid = self.global_relay.send_task(gnid, "hardware.snapshot", {"step_id": "hw_snap"})
-                if tid:
-                    self._hw_snap_tasks.add(tid)
-        encoded = json.dumps(merged, sort_keys=True)
+        # Only auto-deploy/snapshot for small fleets (<= 10); for 2000-device scale,
+        # deploy and inspect on-demand to avoid thread/socket floods.
+        if len(g_active) <= 10:
+            for gn in g_active:
+                gnid = str(gn.get("id") or "")
+                gname = str(gn.get("name") or gnid)
+                deploy_key = (gname or gnid).strip().lower()
+                if gnid and deploy_key not in self.bridge._deployed_tab_nodes:
+                    self.bridge._deployed_tab_nodes.add(deploy_key)
+                    threading.Thread(target=self.bridge.deploy_device_tab, args=(gnid,), daemon=True).start()
+                if gnid and gnid not in self._hw_deployed_nodes:
+                    self._hw_deployed_nodes.add(gnid)
+                    tid = self.global_relay.send_task(gnid, "hardware.snapshot", {"step_id": "hw_snap"})
+                    if tid:
+                        self._hw_snap_tasks.add(tid)
+        encoded = json.dumps(merged)
         if encoded == self._last_state_json:
             return
         self._last_state_json = encoded
@@ -140,7 +151,7 @@ class WebBridgeAdapter(QObject):
 
     def _handle_state_updated(self, state: Dict[str, Any]):
         self._raw_bridge_state = dict(state)
-        self._emit_merged_state()
+        self._schedule_emit_merged_state()
 
     def _handle_log_emitted(self, level: str, message: str):
         payload = {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { Layers, LayoutGrid, Lock, LogOut, Monitor, Moon, RefreshCw, ScrollText, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import { keevgoBridge } from "./bridge";
 import { AgentStudioView } from "./components/AgentStudioView";
@@ -316,92 +316,86 @@ export function App() {
       </header>
 
       <main className="relative flex-1 overflow-hidden">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="h-full w-full"
-          >
-            {activeTab === "fleet" && inspectedNode ? (
-              <DeviceInspectorView
-                theme={theme}
-                node={inspectedNode}
-                onBack={() => setInspectedNode(null)}
-                onOpenTerminal={(id, addr) => {
-                  pushToast("info", `Opening Terminal for ${id}...`);
-                  keevgoBridge.openTerminal(id, addr);
-                }}
-                onOpenScreen={(id, addr) => {
-                  pushToast("info", `Opening Screen Mirror for ${id}...`);
-                  keevgoBridge.openScreenMirror(id, addr);
-                }}
-                onDeployTab={(id) => {
-                  pushToast("info", `Deploying Device Agent Tab to ${id}...`);
-                  keevgoBridge.deployDeviceTab(id);
-                }}
-                onDeployBrowser={(id) => {
-                  pushToast("info", `Deploying AI Browser to ${id}...`);
-                  keevgoBridge.deployAiBrowser(id);
-                }}
-                onDisconnectNode={(id) => {
-                  pushToast("info", `Disconnecting & removing ${id}...`);
-                  keevgoBridge.disconnectNode(id);
-                  setInspectedNode(null);
-                }}
-              />
-            ) : activeTab === "fleet" && (
-              <FleetView
-                theme={theme}
-                serverRunning={state.server_running}
-                channelId={state.channel_id}
-                endpoint={endpoint}
-                activeNodes={state.active_nodes}
-                pendingNodes={state.pending_nodes}
-                onToggleServer={() =>
-                  state.server_running
-                    ? keevgoBridge.stopServer()
-                    : keevgoBridge.startServer("0.0.0.0", 8765, "lan")
-                }
-                onGenerateInvite={() => keevgoBridge.createChannel(endpoint)}
-                onApproveNode={(id) => keevgoBridge.approveNode(id)}
-                onRejectNode={(id) => keevgoBridge.rejectNode(id)}
-                onInspectHardware={(node) => setInspectedNode(node)}
-                onOpenTerminal={(id, addr) => {
-                  pushToast("info", `Opening Terminal for ${id}...`);
-                  keevgoBridge.openTerminal(id, addr);
-                }}
-                onOpenScreen={(id, addr) => {
-                  pushToast("info", `Opening Screen Mirror for ${id}...`);
-                  keevgoBridge.openScreenMirror(id, addr);
-                }}
-                onDeployTab={(id) => {
-                  pushToast("info", `Deploying Device Agent Tab to ${id}...`);
-                  keevgoBridge.deployDeviceTab(id);
-                }}
-                onDeployBrowser={(id) => {
-                  pushToast("info", `Deploying AI Browser to ${id}...`);
-                  keevgoBridge.deployAiBrowser(id);
-                }}
-                onDisconnectNode={(id) => {
-                  pushToast("info", `Disconnecting & removing ${id}...`);
-                  keevgoBridge.disconnectNode(id);
-                }}
-                onEnterLocalMaster={() => setActiveTab("studio")}
-              />
-            )}
+          <div className="h-full w-full">
+            <div className={activeTab === "fleet" ? "h-full w-full" : "hidden"}>
+              {inspectedNode ? (
+                <DeviceInspectorView
+                  theme={theme}
+                  node={inspectedNode}
+                  onBack={() => setInspectedNode(null)}
+                  onOpenTerminal={(id, addr) => {
+                    pushToast("info", `Opening Terminal for ${id}...`);
+                    keevgoBridge.openTerminal(id, addr);
+                  }}
+                  onOpenScreen={(id, addr) => {
+                    pushToast("info", `Opening Screen Mirror for ${id}...`);
+                    keevgoBridge.openScreenMirror(id, addr);
+                  }}
+                  onDeployTab={(id) => {
+                    pushToast("info", `Deploying Device Agent Tab to ${id}...`);
+                    keevgoBridge.deployDeviceTab(id);
+                  }}
+                  onDeployBrowser={(id) => {
+                    pushToast("info", `Deploying AI Browser to ${id}...`);
+                    keevgoBridge.deployAiBrowser(id);
+                  }}
+                  onDisconnectNode={(id) => {
+                    pushToast("info", `Disconnecting & removing ${id}...`);
+                    keevgoBridge.disconnectNode(id);
+                    setInspectedNode(null);
+                  }}
+                />
+              ) : (
+                <FleetView
+                  theme={theme}
+                  serverRunning={state.server_running}
+                  channelId={state.channel_id}
+                  endpoint={endpoint}
+                  activeNodes={state.active_nodes}
+                  pendingNodes={state.pending_nodes}
+                  onToggleServer={() =>
+                    state.server_running
+                      ? keevgoBridge.stopServer()
+                      : keevgoBridge.startServer("0.0.0.0", 8765, "lan")
+                  }
+                  onGenerateInvite={() => keevgoBridge.createChannel(endpoint)}
+                  onApproveNode={(id) => keevgoBridge.approveNode(id)}
+                  onRejectNode={(id) => keevgoBridge.rejectNode(id)}
+                  onInspectHardware={(node) => setInspectedNode(node)}
+                  onOpenTerminal={(id, addr) => {
+                    pushToast("info", `Opening Terminal for ${id}...`);
+                    keevgoBridge.openTerminal(id, addr);
+                  }}
+                  onOpenScreen={(id, addr) => {
+                    pushToast("info", `Opening Screen Mirror for ${id}...`);
+                    keevgoBridge.openScreenMirror(id, addr);
+                  }}
+                  onDeployTab={(id) => {
+                    pushToast("info", `Deploying Device Agent Tab to ${id}...`);
+                    keevgoBridge.deployDeviceTab(id);
+                  }}
+                  onDeployBrowser={(id) => {
+                    pushToast("info", `Deploying AI Browser to ${id}...`);
+                    keevgoBridge.deployAiBrowser(id);
+                  }}
+                  onDisconnectNode={(id) => {
+                    pushToast("info", `Disconnecting & removing ${id}...`);
+                    keevgoBridge.disconnectNode(id);
+                  }}
+                  onEnterLocalMaster={() => setActiveTab("studio")}
+                />
+              )}
+            </div>
 
-            {activeTab === "grid" && (
+            <div className={activeTab === "grid" ? "h-full w-full" : "hidden"}>
               <ComputeGridView theme={theme} onToast={pushToast} />
-            )}
+            </div>
 
-            {activeTab === "studio" && (
+            <div className={activeTab === "studio" ? "h-full w-full" : "hidden"}>
               <AgentStudioView theme={theme} activeNodes={state.active_nodes} />
-            )}
+            </div>
 
-            {activeTab === "screen" && (
+            <div className={activeTab === "screen" ? "h-full w-full" : "hidden"}>
               <ScreenWallView
                 theme={theme}
                 activeNodes={state.active_nodes}
@@ -410,17 +404,16 @@ export function App() {
                 onDeployTab={(id) => keevgoBridge.deployDeviceTab(id)}
                 onDeployBrowser={(id) => keevgoBridge.deployAiBrowser(id)}
               />
-            )}
+            </div>
 
-            {activeTab === "models" && (
+            <div className={activeTab === "models" ? "h-full w-full" : "hidden"}>
               <ModelsLogsView
                 theme={theme}
                 logs={logs}
                 activeNodes={state.active_nodes}
               />
-            )}
-          </motion.div>
-        </AnimatePresence>
+            </div>
+          </div>
       </main>
 
       <DesktopStatusFooter

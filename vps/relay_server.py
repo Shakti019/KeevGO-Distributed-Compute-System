@@ -23,15 +23,29 @@ _gw = SupabaseGateway()
 _LOCAL_TOKENS: Dict[str, Dict[str, Any]] = {}
 _MASTERS: Dict[str, set[WebSocket]] = {}
 _WORKERS: Dict[str, Dict[str, WebSocket]] = {}
-_STATE_FILE = Path(__file__).resolve().parent / "relay_state.json"
+def _resolve_state_file() -> Path:
+    custom = os.getenv("KEEVGO_RELAY_STATE_DIR", "").strip()
+    if custom:
+        d = Path(custom)
+    elif Path("/opt/keevgo-relay").is_dir():
+        d = Path("/opt/keevgo-relay/data")
+    else:
+        d = Path(__file__).resolve().parent.parent / "data"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "relay_state.json"
+
+
+_STATE_FILE = _resolve_state_file()
 _PENDING_REQUESTS: Dict[str, Dict[str, Dict[str, Any]]] = {}
 _APPROVED_NODES: Dict[str, Dict[str, Dict[str, Any]]] = {}
 
 
 def _load_relay_state() -> None:
-    if _STATE_FILE.is_file():
+    legacy = Path(__file__).resolve().parent / "relay_state.json"
+    src = _STATE_FILE if _STATE_FILE.is_file() else legacy
+    if src.is_file():
         try:
-            data = json.loads(_STATE_FILE.read_text(encoding="utf-8"))
+            data = json.loads(src.read_text(encoding="utf-8"))
             _PENDING_REQUESTS.update(data.get("pending") or {})
             _APPROVED_NODES.update(data.get("approved") or {})
         except Exception:
@@ -40,10 +54,12 @@ def _load_relay_state() -> None:
 
 def _save_relay_state() -> None:
     try:
-        _STATE_FILE.write_text(
+        tmp = _STATE_FILE.with_suffix(".json.tmp")
+        tmp.write_text(
             json.dumps({"pending": _PENDING_REQUESTS, "approved": _APPROVED_NODES}, indent=2),
             encoding="utf-8",
         )
+        os.replace(tmp, _STATE_FILE)
     except Exception:
         pass
 
