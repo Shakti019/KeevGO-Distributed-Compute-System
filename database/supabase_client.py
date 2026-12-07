@@ -258,7 +258,7 @@ class SupabaseGateway:
         relay_url: str,
         channel_secret: str = "",
         ttl_minutes: int = 30,
-        max_uses: int = 10,
+        max_uses: int = 0,
     ) -> Dict[str, Any]:
         """Store a short expiring Command-Mode join code in Supabase."""
         if not self.config.has_db_url:
@@ -292,7 +292,7 @@ class SupabaseGateway:
                     from public.join_tokens
                     where upper(code) = upper(%s)
                       and expires_at > now()
-                      and uses_count < max_uses
+                      and (max_uses <= 0 or uses_count < max_uses)
                     limit 1;
                     """,
                     (code.strip(),),

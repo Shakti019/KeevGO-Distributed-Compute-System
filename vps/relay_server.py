@@ -56,7 +56,7 @@ class JoinCodeCreateRequest(BaseModel):
     relay_url: str = ""
     channel_secret: str = ""
     ttl_minutes: int = 30
-    max_uses: int = 10
+    max_uses: int = 0  # <= 0 means unlimited devices
 
 
 class DeviceRegisterRequest(BaseModel):
