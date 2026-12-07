@@ -119,7 +119,7 @@ class WebBridgeAdapter(QObject):
             self.bridge._deployed_tab_nodes.discard(nid.strip().lower())
         self._prev_online_ids = online_ids
 
-        # Auto-deploy Floating Device Tab to newly connected Global Relay nodes
+        # Auto-deploy Floating Device Tab & fetch hardware snapshot for newly connected Global Relay nodes
         for gn in g_active:
             gnid = str(gn.get("id") or "")
             gname = str(gn.get("name") or gnid)
@@ -127,6 +127,11 @@ class WebBridgeAdapter(QObject):
             if gnid and deploy_key not in self.bridge._deployed_tab_nodes:
                 self.bridge._deployed_tab_nodes.add(deploy_key)
                 threading.Thread(target=self.bridge.deploy_device_tab, args=(gnid,), daemon=True).start()
+            if gnid and gnid not in self._hw_deployed_nodes:
+                self._hw_deployed_nodes.add(gnid)
+                tid = self.global_relay.send_task(gnid, "hardware.snapshot", {"step_id": "hw_snap"})
+                if tid:
+                    self._hw_snap_tasks.add(tid)
         encoded = json.dumps(merged, sort_keys=True)
         if encoded == self._last_state_json:
             return
@@ -485,6 +490,10 @@ class WebBridgeAdapter(QObject):
     @pyqtSlot(str)
     def request_hardware_snapshot(self, node_id: str):
         if not self._require_feature("allow_hardware_inspector"):
+            self.hardware_snapshot_json.emit(json.dumps({
+                "node_id": node_id,
+                "error": "Hardware Inspector is disabled in user controls.",
+            }))
             return
         if self.global_relay.has_node(node_id):
             tid = self.global_relay.send_task(node_id, "hardware.snapshot", {"step_id": "hw_snap"})
@@ -514,6 +523,11 @@ class WebBridgeAdapter(QObject):
     @pyqtSlot(str, str, str)
     def send_hardware_control(self, node_id: str, command: str, params_json: str):
         if not self._require_feature("allow_hardware_control"):
+            self.hardware_control_json.emit(json.dumps({
+                "node_id": node_id,
+                "ok": False,
+                "error": "Hardware Control is disabled in user controls.",
+            }))
             return
         self.user_controls.record_usage(is_agent_run=False)
         try:

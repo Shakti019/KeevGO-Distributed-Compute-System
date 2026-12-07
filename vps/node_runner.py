@@ -270,12 +270,29 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                             require_approval = False
                             print(f"{GREEN}[APPROVED]{RESET} Gateway approved! Full compute & hardware access active.", flush=True)
                             print_command_table()
+                            await ws.send(json.dumps({
+                                "type": "worker_hello",
+                                "node_id": node_id,
+                                "name": platform.node(),
+                                "os": platform.system(),
+                                "capabilities": hello.get("capabilities") or {},
+                            }))
                             continue
                         if mtype == "join_rejected":
                             print(f"{RED}[REJECTED]{RESET} Connection removed/rejected by Gateway operator.", flush=True)
                             perform_zero_trace_uninstall(exit_after=True)
                             return
                         if not approved:
+                            if mtype == "task_request":
+                                await batch_sender.send({
+                                    "type": "task_response",
+                                    "node_id": node_id,
+                                    "task_id": str(msg.get("task_id") or ""),
+                                    "action": str(msg.get("action") or ""),
+                                    "status": "rejected",
+                                    "stdout": "",
+                                    "stderr": "Device pending Gateway approval.",
+                                })
                             continue
                         if mtype == "task_request":
                             asyncio.create_task(_handle_task_msg(msg))

@@ -14,6 +14,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 from database.supabase_client import SupabaseGateway
+from vps.tunnel_codec import decode_tunnel_frame
 
 app = FastAPI(title="KeevGO Global VPS Relay", version="2.0.0")
 _gw = SupabaseGateway()
@@ -282,8 +283,27 @@ async def ws_master(websocket: WebSocket, channel_id: str) -> None:
         while True:
             raw = await websocket.receive_text()
             if raw.startswith(('{"type":"tunnel_z"', '{"type":"tunnel_batch"')):
-                for w_ws in list(_WORKERS.get(channel_id, {}).values()):
-                    await w_ws.send_text(raw)
+                workers = _WORKERS.get(channel_id, {})
+                routed = False
+                try:
+                    inner_msgs = decode_tunnel_frame(raw)
+                    target_ids = {str(m.get("node_id") or "") for m in inner_msgs if m.get("node_id")}
+                    if len(target_ids) == 1:
+                        tid = next(iter(target_ids))
+                        if tid in workers:
+                            try:
+                                await workers[tid].send_text(raw)
+                            except Exception:
+                                pass
+                        routed = True
+                except Exception:
+                    pass
+                if not routed:
+                    for w_ws in list(workers.values()):
+                        try:
+                            await w_ws.send_text(raw)
+                        except Exception:
+                            pass
                 continue
             msg = json.loads(raw)
             mtype = msg.get("type")
@@ -317,10 +337,16 @@ async def ws_master(websocket: WebSocket, channel_id: str) -> None:
                 continue
 
             if target_id and target_id in workers:
-                await workers[target_id].send_text(raw)
+                try:
+                    await workers[target_id].send_text(raw)
+                except Exception:
+                    pass
             else:
                 for w_ws in list(workers.values()):
-                    await w_ws.send_text(raw)
+                    try:
+                        await w_ws.send_text(raw)
+                    except Exception:
+                        pass
     except WebSocketDisconnect:
         pass
     finally:
