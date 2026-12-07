@@ -347,6 +347,82 @@ class SupabaseGateway:
                     (device_id, owner_user_id or None, hostname, os_name, arch, gpu_summary, device_token_hash, bool(permanent_access)),
                 )
 
+    def _ensure_relay_approved_table(self, cur) -> None:
+        cur.execute(
+            """
+            create table if not exists public.relay_approved_nodes (
+                channel_id text not null,
+                node_id text not null,
+                name text not null default '',
+                os text not null default 'linux',
+                capabilities_json text not null default '{}',
+                approved_at bigint not null default 0,
+                primary key (channel_id, node_id)
+            );
+            """
+        )
+
+    def save_approved_node(self, channel_id: str, node_id: str, meta: Dict[str, Any]) -> None:
+        if not self.config.has_db_url or not channel_id or not node_id:
+            return
+        with self.connect_pg() as conn:
+            with conn.cursor() as cur:
+                self._ensure_relay_approved_table(cur)
+                cur.execute(
+                    """
+                    insert into public.relay_approved_nodes (channel_id, node_id, name, os, capabilities_json, approved_at)
+                    values (%s, %s, %s, %s, %s, %s)
+                    on conflict (channel_id, node_id) do update
+                      set name = excluded.name,
+                          os = excluded.os,
+                          capabilities_json = excluded.capabilities_json,
+                          approved_at = excluded.approved_at;
+                    """,
+                    (
+                        channel_id,
+                        node_id,
+                        str(meta.get("name") or node_id),
+                        str(meta.get("os") or "linux"),
+                        json.dumps(meta.get("capabilities") or {}),
+                        int(meta.get("approved_at") or 0),
+                    ),
+                )
+
+    def remove_approved_node(self, channel_id: str, node_id: str) -> None:
+        if not self.config.has_db_url or not channel_id or not node_id:
+            return
+        with self.connect_pg() as conn:
+            with conn.cursor() as cur:
+                self._ensure_relay_approved_table(cur)
+                cur.execute(
+                    "delete from public.relay_approved_nodes where channel_id = %s and node_id = %s;",
+                    (channel_id, node_id),
+                )
+
+    def load_approved_nodes(self) -> Dict[str, Dict[str, Dict[str, Any]]]:
+        out: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        if not self.config.has_db_url:
+            return out
+        with self.connect_pg() as conn:
+            with conn.cursor() as cur:
+                self._ensure_relay_approved_table(cur)
+                cur.execute(
+                    "select channel_id, node_id, name, os, capabilities_json, approved_at from public.relay_approved_nodes;"
+                )
+                for ch, nid, name, os_name, caps_json, approved_at in cur.fetchall():
+                    try:
+                        caps = json.loads(caps_json or "{}")
+                    except Exception:
+                        caps = {}
+                    out.setdefault(str(ch), {})[str(nid)] = {
+                        "node_id": str(nid),
+                        "name": str(name or nid),
+                        "os": str(os_name or "linux"),
+                        "capabilities": caps if isinstance(caps, dict) else {},
+                        "approved_at": int(approved_at or 0),
+                    }
+        return out
+
     def list_global_devices(self, owner_user_id: Optional[str] = None) -> list[Dict[str, Any]]:
         if not self.config.has_db_url:
             return []

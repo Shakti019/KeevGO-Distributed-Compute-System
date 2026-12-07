@@ -81,6 +81,101 @@ class Test2000DeviceScaleAndEdgeCases(unittest.TestCase):
         self.assertIn('activeTab === "studio" ? "h-full w-full" : "hidden"', app_tsx)
         self.assertIn('activeTab === "screen" ? "h-full w-full" : "hidden"', app_tsx)
 
+    def test_db_backed_approval_survives_file_wipe_and_daemon_boot_guard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["KEEVGO_RELAY_STATE_DIR"] = tmp
+            try:
+                import importlib
+                import vps.relay_server as rs
+                importlib.reload(rs)
+
+                class FakeGw:
+                    class config:
+                        has_db_url = True
+                    saved = {}
+                    def save_approved_node(self, ch, nid, meta):
+                        self.saved.setdefault(ch, {})[nid] = meta
+                    def remove_approved_node(self, ch, nid):
+                        self.saved.get(ch, {}).pop(nid, None)
+                    def load_approved_nodes(self):
+                        return dict(self.saved)
+
+                fake_gw = FakeGw()
+                fake_gw.save_approved_node("user-test", "vps-999", {"node_id": "vps-999", "name": "SurviveNode", "os": "Windows"})
+                rs._gw = fake_gw
+                rs._APPROVED_NODES.clear()
+                if rs._STATE_FILE.is_file():
+                    rs._STATE_FILE.unlink()
+                rs._load_relay_state()
+                self.assertIn("vps-999", rs._APPROVED_NODES.get("user-test", {}))
+            finally:
+                os.environ.pop("KEEVGO_RELAY_STATE_DIR", None)
+
+        nr = (ROOT / "vps" / "node_runner.py").read_text(encoding="utf-8")
+        self.assertIn('"ONSTART", "ONLOGON"', nr)
+        self.assertIn("[SUPERVISOR]", nr)
+        self.assertIn("collect_hardware_snapshot", nr)
+
+    def test_relay_ws_auto_reapprove_and_targeted_tunnel_batch(self):
+        import asyncio
+        import json
+        import socket
+        import threading
+        import uvicorn
+        import websockets
+        import vps.relay_server as rs
+
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+
+        ch = "user-test-ws"
+        rs._APPROVED_NODES.pop(ch, None)
+        rs._PENDING_REQUESTS.pop(ch, None)
+
+        cfg = uvicorn.Config(rs.app, host="127.0.0.1", port=port, log_level="error")
+        srv = uvicorn.Server(cfg)
+        t = threading.Thread(target=srv.run, daemon=True)
+        t.start()
+        for _ in range(50):
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                    break
+            except OSError:
+                time.sleep(0.1)
+
+        async def _flow():
+            async with websockets.connect(f"ws://127.0.0.1:{port}/ws/master/{ch}") as m_ws:
+                async with websockets.connect(f"ws://127.0.0.1:{port}/ws/worker/{ch}?node_id=w1") as w1:
+                    await w1.send(json.dumps({"type": "worker_join_request", "node_id": "w1", "name": "W1", "os": "Windows"}))
+                    req = json.loads(await asyncio.wait_for(m_ws.recv(), 3))
+                    self.assertEqual(req["type"], "worker_join_request")
+                    self.assertEqual(req["node_id"], "w1")
+
+                    await m_ws.send(json.dumps({"type": "join_approved", "node_id": "w1"}))
+                    ack = json.loads(await asyncio.wait_for(w1.recv(), 3))
+                    self.assertEqual(ack["type"], "join_approved")
+
+                # Worker disconnects and reconnects: must auto-approve immediately
+                async with websockets.connect(f"ws://127.0.0.1:{port}/ws/worker/{ch}?node_id=w1") as w1_again:
+                    await w1_again.send(json.dumps({"type": "worker_join_request", "node_id": "w1", "name": "W1", "os": "Windows"}))
+                    auto_ack = json.loads(await asyncio.wait_for(w1_again.recv(), 3))
+                    self.assertEqual(auto_ack["type"], "join_approved")
+
+                    async with websockets.connect(f"ws://127.0.0.1:{port}/ws/worker/{ch}?node_id=w2") as w2:
+                        await w2.send(json.dumps({"type": "worker_join_request", "node_id": "w2", "name": "W2", "os": "Windows"}))
+                        batch = encode_tunnel_batch([{"type": "task_request", "node_id": "w1", "task_id": "t99", "action": "os.telemetry"}])
+                        await m_ws.send(batch)
+                        got = decode_tunnel_frame(await asyncio.wait_for(w1_again.recv(), 3))
+                        self.assertEqual(got[0]["task_id"], "t99")
+
+        try:
+            asyncio.run(_flow())
+        finally:
+            srv.should_exit = True
+            t.join(timeout=3)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

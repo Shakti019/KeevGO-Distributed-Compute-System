@@ -50,6 +50,13 @@ def _load_relay_state() -> None:
             _APPROVED_NODES.update(data.get("approved") or {})
         except Exception:
             pass
+    if _gw.config.has_db_url:
+        try:
+            db_approved = _gw.load_approved_nodes()
+            for ch, nodes in db_approved.items():
+                _APPROVED_NODES.setdefault(ch, {}).update(nodes)
+        except Exception:
+            pass
 
 
 def _save_relay_state() -> None:
@@ -328,22 +335,38 @@ async def ws_master(websocket: WebSocket, channel_id: str) -> None:
 
             if mtype == "join_approved" and target_id:
                 pending_item = _PENDING_REQUESTS.get(channel_id, {}).pop(target_id, None) or {}
-                _APPROVED_NODES.setdefault(channel_id, {})[target_id] = {
+                approved_meta = {
                     "node_id": target_id,
                     "name": pending_item.get("name", target_id),
                     "os": pending_item.get("os", "linux"),
                     "capabilities": pending_item.get("capabilities") or {},
                     "approved_at": int(time.time()),
                 }
+                _APPROVED_NODES.setdefault(channel_id, {})[target_id] = approved_meta
                 _save_relay_state()
+                if _gw.config.has_db_url:
+                    try:
+                        import asyncio
+                        asyncio.create_task(asyncio.to_thread(_gw.save_approved_node, channel_id, target_id, approved_meta))
+                    except Exception:
+                        pass
                 if target_id in workers:
-                    await workers[target_id].send_text(raw)
+                    try:
+                        await workers[target_id].send_text(raw)
+                    except Exception:
+                        pass
                 continue
 
             if mtype == "join_rejected" and target_id:
                 _PENDING_REQUESTS.get(channel_id, {}).pop(target_id, None)
                 _APPROVED_NODES.get(channel_id, {}).pop(target_id, None)
                 _save_relay_state()
+                if _gw.config.has_db_url:
+                    try:
+                        import asyncio
+                        asyncio.create_task(asyncio.to_thread(_gw.remove_approved_node, channel_id, target_id))
+                    except Exception:
+                        pass
                 if target_id in workers:
                     try:
                         await workers[target_id].send_text(raw)

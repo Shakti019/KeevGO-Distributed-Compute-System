@@ -122,7 +122,10 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                 reconnect_attempt = 0
                 from vps.tunnel_codec import MicroBatchSender, decode_tunnel_frame, enable_tcp_nodelay
                 enable_tcp_nodelay(ws)
-                snap = collect_hardware_snapshot(ws_dir)
+                try:
+                    snap = await asyncio.to_thread(collect_hardware_snapshot, ws_dir)
+                except Exception:
+                    snap = {"gpus": [], "capabilities": {"os": platform.system(), "cpu_cores": os.cpu_count() or 1}}
                 hello = {
                     "type": "worker_join_request" if require_approval else "worker_hello",
                     "node_id": node_id,
@@ -537,6 +540,22 @@ def _spawn_background_daemon(permanent: bool = True) -> int:
                         )
                 except Exception:
                     pass
+                # Also register Windows Task Scheduler ONSTART (admin) / ONLOGON (user) for boot persistence
+                task_cmd = f'wscript.exe "{vbs_path}" "{cmd[0]}"'
+                for sched in ("ONSTART", "ONLOGON"):
+                    try:
+                        r = subprocess.run(
+                            ["schtasks", "/Create", "/F", "/TN", "KeevGODaemon", "/SC", sched, "/TR", task_cmd]
+                            + (["/RU", "SYSTEM", "/RL", "HIGHEST"] if sched == "ONSTART" else []),
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            creationflags=CREATE_NO_WINDOW,
+                            timeout=5,
+                        )
+                        if r.returncode == 0:
+                            break
+                    except Exception:
+                        pass
             try:
                 p_w = subprocess.Popen(
                     ["wscript.exe", str(vbs_path), cmd[0]],
@@ -620,6 +639,16 @@ def perform_zero_trace_uninstall(exit_after: bool = False) -> None:
                     pass
         except Exception:
             pass
+        try:
+            subprocess.run(
+                ["schtasks", "/Delete", "/F", "/TN", "KeevGODaemon"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=0x08000000,
+                timeout=5,
+            )
+        except Exception:
+            pass
         install_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "KeevGO"
         try:
             import winreg
@@ -663,6 +692,7 @@ def perform_zero_trace_uninstall(exit_after: bool = False) -> None:
 
 
 def run_daemon() -> int:
+    import time
     from vps.instance_lock import acquire_single_instance
     acquire_single_instance("daemon", replace=True)
     log_path = default_bundle_dir() / "daemon.log"
@@ -676,8 +706,15 @@ def run_daemon() -> int:
     if not cfg_path.is_file():
         print(f"{RED}No daemon_config.json found. Run 'keevgo connect --username <user>' first.{RESET}", flush=True)
         return 1
-    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-    asyncio.run(_run_worker_loop(cfg["relay_ws_url"], cfg))
+    while True:
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            asyncio.run(_run_worker_loop(cfg["relay_ws_url"], cfg))
+        except KeyboardInterrupt:
+            break
+        except Exception as exc:
+            print(f"{RED}[SUPERVISOR]{RESET} Daemon loop crashed ({exc}); restarting in 5s...", flush=True)
+            time.sleep(5)
     return 0
 
 
