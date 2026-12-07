@@ -92,17 +92,5 @@ jobs:
           scp -i $keyPath -o StrictHostKeyChecking=no "dist_cli\keevgo.exe" "$($env:VPS_USER)@$($env:VPS_HOST):/opt/keevgo-relay/downloads/keevgo.exe.tmp"
           scp -i $keyPath -o StrictHostKeyChecking=no "dist_cli\version.json" "$($env:VPS_USER)@$($env:VPS_HOST):/opt/keevgo-relay/downloads/version.json.tmp"
           scp -i $keyPath -o StrictHostKeyChecking=no -r "vps" "database" "$($env:VPS_USER)@$($env:VPS_HOST):/opt/keevgo-relay/"
-          $remoteCmd = @'
-chmod 644 /opt/keevgo-relay/downloads/keevgo.exe.tmp /opt/keevgo-relay/downloads/version.json.tmp
-mv -f /opt/keevgo-relay/downloads/keevgo.exe.tmp /opt/keevgo-relay/downloads/keevgo.exe
-mv -f /opt/keevgo-relay/downloads/version.json.tmp /opt/keevgo-relay/downloads/version.json
-if command -v docker >/dev/null 2>&1 && docker ps -a --format '{{.Names}}' | grep -qx 'keevgo-relay'; then
-  docker cp /opt/keevgo-relay/vps keevgo-relay:/app/
-  docker cp /opt/keevgo-relay/database keevgo-relay:/app/
-  docker restart keevgo-relay
-elif systemctl list-unit-files 2>/dev/null | grep -q 'keevgo-relay'; then
-  systemctl restart keevgo-relay
-fi
-'@
-          $remoteCmd = ($remoteCmd -replace "`r`n", "`n").Trim()
+          $remoteCmd = "chmod 644 /opt/keevgo-relay/downloads/keevgo.exe.tmp /opt/keevgo-relay/downloads/version.json.tmp && mv -f /opt/keevgo-relay/downloads/keevgo.exe.tmp /opt/keevgo-relay/downloads/keevgo.exe && mv -f /opt/keevgo-relay/downloads/version.json.tmp /opt/keevgo-relay/downloads/version.json && if command -v docker >/dev/null 2>&1 && docker ps -a --format '{{.Names}}' | grep -qx 'keevgo-relay'; then docker cp /opt/keevgo-relay/vps keevgo-relay:/app/ && docker cp /opt/keevgo-relay/database keevgo-relay:/app/ && docker restart keevgo-relay; elif systemctl list-unit-files 2>/dev/null | grep -q 'keevgo-relay'; then systemctl restart keevgo-relay; fi"
           ssh -i $keyPath -o StrictHostKeyChecking=no "$($env:VPS_USER)@$($env:VPS_HOST)" $remoteCmd
