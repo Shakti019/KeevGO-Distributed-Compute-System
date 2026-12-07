@@ -443,8 +443,9 @@ class _FloatingTabAPI:
 
 
 def run_device_tab(endpoint: str = "Global Relay", state_file: Optional[str] = None) -> int:
-    from vps.instance_lock import acquire_single_instance
-    acquire_single_instance("device_agent", replace=True)
+    from vps.instance_lock import acquire_named_mutex, acquire_single_instance
+    if not acquire_named_mutex("device_agent") or not acquire_single_instance("device_agent", replace=False):
+        return 0
 
     resolved_state = state_file or os.path.join(os.path.expanduser("~"), ".keevgo", "control_state.json")
     if not os.path.isfile(resolved_state):

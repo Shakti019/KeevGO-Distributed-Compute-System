@@ -29,6 +29,7 @@ class SwarmBridge(QObject):
         self.admin_token = None
         self.admin_authenticated = False
         self.server_running = False
+        self.auto_deploy_tab = False
         self._deployed_tab_nodes = set()
         self._global_relay = None
         self._state_sync_requested.connect(self.emit_state)
@@ -294,6 +295,14 @@ class SwarmBridge(QObject):
         )
         self.log_emitted.emit("SUCCESS", f"Deployed & launched Hybrid AI Browser on '{target_node}'")
 
+    def stop_app(self, target_node: str, app_name: str):
+        """Remotely stop a running worker UI app (device_agent or ai_browser)."""
+        clean = "ai_browser" if app_name == "ai_browser" else "device_agent"
+        self.send_task(target_node, "app.stop", {"app_name": clean})
+        if clean == "device_agent":
+            self._deployed_tab_nodes.discard((target_node or "").strip().lower())
+        self.log_emitted.emit("INFO", f"Sent stop signal for '{clean}' on '{target_node}'")
+
     def send_chat(self, text: str):
         if self.server and self.loop:
             ch_id = self.channel.channel_id if self.channel else self.server.active_channel_id
@@ -332,10 +341,11 @@ class SwarmBridge(QObject):
                             "status": "Accepted",
                             "capabilities": getattr(session, 'capabilities', {}) or {},
                         })
-                        deploy_key = (node_name or nid).strip().lower()
-                        if deploy_key not in self._deployed_tab_nodes:
-                            self._deployed_tab_nodes.add(deploy_key)
-                            self.deploy_device_tab(nid)
+                        if self.auto_deploy_tab:
+                            deploy_key = (node_name or nid).strip().lower()
+                            if deploy_key not in self._deployed_tab_nodes:
+                                self._deployed_tab_nodes.add(deploy_key)
+                                self.deploy_device_tab(nid)
 
                 # Pending requests snapshot already captured atomically above
                 for req_id, req in pending_snapshot.items():

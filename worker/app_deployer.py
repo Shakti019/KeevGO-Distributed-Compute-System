@@ -4,8 +4,12 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from typing import Any, Dict, List
+
+_LAUNCH_LOCK = threading.Lock()
+_LAST_LAUNCH: Dict[str, float] = {}
 
 
 class AppDeployer:
@@ -105,7 +109,17 @@ class AppBundleReceiver:
                 raise FileNotFoundError(f"Deployed app not found: {target_path}")
             cmd = [sys.executable, target_path] + args_list
 
-        from vps.instance_lock import is_role_running, spawn_detached_no_window
-        if app_name == "device_agent" and is_role_running("device_agent"):
-            return 0
+        from vps.instance_lock import is_role_running, spawn_detached_no_window, write_role_pid
+        if app_name in ("device_agent", "ai_browser"):
+            with _LAUNCH_LOCK:
+                if is_role_running(app_name):
+                    return 0
+                now = time.monotonic()
+                if (now - _LAST_LAUNCH.get(app_name, 0.0)) < 5.0:
+                    return 0
+                pid = spawn_detached_no_window(cmd, cwd=app_dir)
+                if pid > 0:
+                    _LAST_LAUNCH[app_name] = now
+                    write_role_pid(app_name, pid)
+                return pid
         return spawn_detached_no_window(cmd, cwd=app_dir)

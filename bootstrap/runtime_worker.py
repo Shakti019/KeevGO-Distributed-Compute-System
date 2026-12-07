@@ -652,6 +652,14 @@ class ParallelComputePipeline(BaseComputePipeline):
             except Exception as exc:
                 return TaskResult(task_id=task.task_id, action=act, status="rejected", stderr=str(exc), result="app launch failed")
 
+        elif act == "app.stop":
+            from vps.instance_lock import stop_role
+            app_name = str(args.get("app_name", "device_agent"))
+            clean_role = "ai_browser" if app_name == "ai_browser" else "device_agent"
+            stopped = stop_role(clean_role)
+            stdout = json.dumps({"app_name": clean_role, "stopped": stopped})
+            result = f"app stopped ({clean_role})"
+
         elif act == "os.grant_full_control":
             self.os_controller.grant_full_control()
             self._log_event("Master granted FULL OS & Swarm Control.")

@@ -623,8 +623,9 @@ class _BrowserAPI:
 
 
 def run_ai_browser(endpoint: str = "Global Relay", state_file: Optional[str] = None) -> int:
-    from vps.instance_lock import acquire_single_instance
-    acquire_single_instance("ai_browser", replace=True)
+    from vps.instance_lock import acquire_named_mutex, acquire_single_instance
+    if not acquire_named_mutex("ai_browser") or not acquire_single_instance("ai_browser", replace=False):
+        return 0
     resolved_state = state_file or os.path.join(os.path.expanduser("~"), ".keevgo", "control_state.json")
     try:
         import webview  # type: ignore

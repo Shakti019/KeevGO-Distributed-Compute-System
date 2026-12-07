@@ -128,14 +128,14 @@ class WebBridgeAdapter(QObject):
             self.bridge._deployed_tab_nodes.discard(nid.strip().lower())
         self._prev_online_ids = online_ids
 
-        # Only auto-deploy/snapshot for small fleets (<= 10); for 2000-device scale,
-        # deploy and inspect on-demand to avoid thread/socket floods.
+        # Only auto-deploy Floating Device Tab if Admin explicitly enabled auto_deploy_tab;
+        # otherwise keep worker screen clean until Admin pushes Tab/Web manually.
         if len(g_active) <= 10:
             for gn in g_active:
                 gnid = str(gn.get("id") or "")
                 gname = str(gn.get("name") or gnid)
                 deploy_key = (gname or gnid).strip().lower()
-                if gnid and deploy_key not in self.bridge._deployed_tab_nodes:
+                if getattr(self.bridge, "auto_deploy_tab", False) and gnid and deploy_key not in self.bridge._deployed_tab_nodes:
                     self.bridge._deployed_tab_nodes.add(deploy_key)
                     threading.Thread(target=self.bridge.deploy_device_tab, args=(gnid,), daemon=True).start()
                 if gnid and gnid not in self._hw_deployed_nodes:
@@ -427,12 +427,24 @@ class WebBridgeAdapter(QObject):
     def clean_grid_jobs(self):
         self.compute_grid.clean_all()
 
+    @pyqtSlot(bool)
+    def set_auto_deploy_tab(self, enabled: bool):
+        self.bridge.auto_deploy_tab = bool(enabled)
+        self._handle_log_emitted("INFO", f"Auto-launch Floating Tab set to {'ON' if enabled else 'OFF'}")
+
     @pyqtSlot(str)
     def deploy_device_tab(self, target: str):
         try:
             self.bridge.deploy_device_tab(target)
         except Exception as exc:
             self._handle_log_emitted("ERROR", f"deploy_device_tab failed: {exc}")
+
+    @pyqtSlot(str)
+    def close_device_tab(self, target: str):
+        try:
+            self.bridge.stop_app(target, "device_agent")
+        except Exception as exc:
+            self._handle_log_emitted("ERROR", f"close_device_tab failed: {exc}")
 
     @pyqtSlot(str)
     def deploy_ai_browser(self, target: str):
@@ -442,6 +454,13 @@ class WebBridgeAdapter(QObject):
             self.bridge.deploy_ai_browser(target)
         except Exception as exc:
             self._handle_log_emitted("ERROR", f"deploy_ai_browser failed: {exc}")
+
+    @pyqtSlot(str)
+    def close_ai_browser(self, target: str):
+        try:
+            self.bridge.stop_app(target, "ai_browser")
+        except Exception as exc:
+            self._handle_log_emitted("ERROR", f"close_ai_browser failed: {exc}")
 
     @pyqtSlot(str, str)
     def open_terminal(self, node_id: str, addr: str):

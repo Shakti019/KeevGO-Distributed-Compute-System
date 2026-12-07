@@ -176,6 +176,51 @@ class Test2000DeviceScaleAndEdgeCases(unittest.TestCase):
             srv.should_exit = True
             t.join(timeout=3)
 
+    def test_no_auto_launch_and_duplicate_window_prevention(self):
+        import concurrent.futures
+        from unittest.mock import patch
+        from gui_pyqt.bridge import SwarmBridge
+        from worker.app_deployer import AppBundleReceiver, _LAST_LAUNCH
+        from vps.instance_lock import acquire_named_mutex, stop_role
+
+        bridge_src = (ROOT / "gui_pyqt" / "bridge.py").read_text(encoding="utf-8")
+        self.assertIn("self.auto_deploy_tab = False", bridge_src)
+        self.assertIn("def stop_app(", bridge_src)
+
+        wb_src = (ROOT / "gui_pyqt" / "web_bridge.py").read_text(encoding="utf-8")
+        self.assertIn("def set_auto_deploy_tab(", wb_src)
+        self.assertIn("def close_device_tab(", wb_src)
+        self.assertIn("def close_ai_browser(", wb_src)
+
+        # Named mutex must allow first acquire and block duplicate
+        role = f"test_mutex_{os.getpid()}"
+        self.assertTrue(acquire_named_mutex(role))
+        self.assertFalse(acquire_named_mutex(role))
+
+        # Concurrent launch_app calls for both device_agent and ai_browser must spawn at most 1 each
+        with tempfile.TemporaryDirectory() as tmp:
+            recv = AppBundleReceiver(apps_root=tmp)
+            for app_name, fname in [("device_agent", "device_agent_tab.py"), ("ai_browser", "ai_browser.py")]:
+                app_dir = Path(recv._safe_app_dir(app_name))
+                (app_dir / fname).write_text("print('ok')\n", encoding="utf-8")
+            _LAST_LAUNCH.clear()
+            spawned = []
+
+            def fake_spawn(cmd, cwd=None):
+                spawned.append(cmd)
+                return 900000 + len(spawned)
+
+            with patch("vps.instance_lock.spawn_detached_no_window", side_effect=fake_spawn), \
+                 patch("vps.instance_lock.is_role_running", return_value=False):
+                with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+                    futs = [ex.submit(recv.launch_app, "device_agent", "device_agent_tab.py") for _ in range(10)]
+                    futs += [ex.submit(recv.launch_app, "ai_browser", "ai_browser.py") for _ in range(10)]
+                    [f.result() for f in futs]
+
+            self.assertEqual(len(spawned), 2, f"Expected exactly 1 device_agent + 1 ai_browser, got {len(spawned)}")
+            stop_role("device_agent")
+            stop_role("ai_browser")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

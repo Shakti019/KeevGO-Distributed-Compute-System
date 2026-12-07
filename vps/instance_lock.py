@@ -83,6 +83,28 @@ def acquire_single_instance(role: str, replace: bool = True) -> bool:
     return True
 
 
+_MUTEX_HANDLES: Dict[str, int] = {}
+
+
+def acquire_named_mutex(role: str) -> bool:
+    """Acquire an OS-level named mutex on Windows to prevent duplicate UI windows."""
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        handle = k32.CreateMutexW(None, False, f"Local\\KeevGO_{role}")
+        if not handle:
+            return True
+        if k32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            k32.CloseHandle(handle)
+            return False
+        _MUTEX_HANDLES[role] = handle
+        return True
+    except Exception:
+        return True
+
+
 def is_role_running(role: str) -> bool:
     pid_file = _pids_dir() / f"{role}.pid"
     if not pid_file.is_file():
@@ -92,6 +114,34 @@ def is_role_running(role: str) -> bool:
     except Exception:
         return False
     return _is_pid_alive(old_pid)
+
+
+def write_role_pid(role: str, pid: int) -> None:
+    if pid <= 0:
+        return
+    try:
+        (_pids_dir() / f"{role}.pid").write_text(str(pid), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def stop_role(role: str) -> bool:
+    """Terminate a running role process and clean its PID file."""
+    pid_file = _pids_dir() / f"{role}.pid"
+    stopped = False
+    if pid_file.is_file():
+        try:
+            old_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            if _is_pid_alive(old_pid):
+                _kill_pid(old_pid)
+                stopped = True
+        except Exception:
+            pass
+        try:
+            pid_file.unlink(missing_ok=True)
+        except Exception:
+            pass
+    return stopped
 
 
 def clean_pyi_env() -> Dict[str, str]:
