@@ -209,20 +209,13 @@ sys.exit(subprocess.call([sys.executable, "-m", "vps.node_runner", "connect", "-
 @app.get("/ps-connect/{username}", response_class=PlainTextResponse)
 def windows_connect_bootstrap(username: str, request: Request) -> str:
     base = str(request.base_url).rstrip("/")
-    repo_url = "https://github.com/Shakti019/KeevGO-Distributed-Compute-System.git"
     return (
-        f'Write-Host "`n  KeevGO Global Auto-Setup & Connect (@{username})`n" -ForegroundColor Cyan\n'
-        f'$root = Get-Location\n'
-        f'if (Test-Path ".\\KeevGO-Distributed-Compute-System\\vps") {{ Set-Location ".\\KeevGO-Distributed-Compute-System" }}\n'
-        f'elseif (-not (Test-Path ".\\vps\\node_runner.py")) {{\n'
-        f'  $rt = Join-Path $env:USERPROFILE ".keevgo\\runtime"\n'
-        f'  if (-not (Test-Path (Join-Path $rt ".git"))) {{ git clone --depth 1 "{repo_url}" $rt }}\n'
-        f'  else {{ git -C $rt pull --ff-only }}\n'
-        f'  Set-Location $rt\n'
-        f'}}\n'
-        f'$py = if (Test-Path ".\\.venv\\Scripts\\python.exe") {{ ".\\.venv\\Scripts\\python.exe" }} else {{ "python" }}\n'
-        f'& $py -m pip install -q websockets psutil\n'
-        f'& $py -m vps.node_runner connect --username "{username}" --relay "{base}"\n'
+        f'Write-Host "`n  KeevGO Global Setup & Connect (@{username})`n" -ForegroundColor Cyan\n'
+        f'$dir = Join-Path $env:LOCALAPPDATA "KeevGO"\n'
+        f'New-Item -ItemType Directory -Force -Path $dir | Out-Null\n'
+        f'$exe = Join-Path $dir "keevgo.exe"\n'
+        f'Invoke-WebRequest -UseBasicParsing -Uri "{base}/dl/keevgo.exe" -OutFile $exe\n'
+        f'& $exe connect --username "{username}" --relay "{base}"\n'
     )
 
 
@@ -252,9 +245,11 @@ def windows_bootstrap_script(code: str, request: Request) -> str:
     base = str(request.base_url).rstrip("/")
     return (
         f'Write-Host "`n  KeevGO Global Command Mode ({code})`n" -ForegroundColor Cyan\n'
-        f'if (Test-Path ".\\KeevGO-Distributed-Compute-System") {{ Set-Location ".\\KeevGO-Distributed-Compute-System" }}\n'
-        f'$py = if (Test-Path ".\\.venv\\Scripts\\python.exe") {{ ".\\.venv\\Scripts\\python.exe" }} else {{ "python" }}\n'
-        f'& $py -m vps.node_runner join "{code}" --relay "{base}"\n'
+        f'$dir = Join-Path $env:LOCALAPPDATA "KeevGO"\n'
+        f'New-Item -ItemType Directory -Force -Path $dir | Out-Null\n'
+        f'$exe = Join-Path $dir "keevgo.exe"\n'
+        f'Invoke-WebRequest -UseBasicParsing -Uri "{base}/dl/keevgo.exe" -OutFile $exe\n'
+        f'& $exe join "{code}" --relay "{base}"\n'
     )
 
 
