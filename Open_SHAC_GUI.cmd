@@ -51,7 +51,7 @@ if errorlevel 1 (
 )
 
 :check_deps
-"!PY_CMD!" -c "import PyQt6.QtCore, PyQt6.QtWebEngineWidgets, psutil, PIL, requests, rich" >nul 2>&1
+"!PY_CMD!" -c "import PyQt6.QtCore, PyQt6.QtWebEngineWidgets, psutil, PIL, requests, rich, websockets" >nul 2>&1
 if errorlevel 1 (
     echo [SETUP] Installing KeevGO dependencies from requirements.txt...
     "!PY_CMD!" -m pip install --upgrade pip

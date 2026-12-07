@@ -168,7 +168,8 @@ class MasterRelayClient:
     async def _ws_loop(self) -> None:
         try:
             import websockets  # type: ignore
-        except Exception:
+        except Exception as exc:
+            self._on_log("ERROR", f"Global Gateway Relay disabled: missing 'websockets' ({exc})")
             return
 
         while not self._stop_ev.is_set():
@@ -220,7 +221,8 @@ class MasterRelayClient:
                                 self._on_nodes_changed()
                             elif mtype == "task_response":
                                 self._on_task_response(msg)
-            except Exception:
+            except Exception as exc:
                 self._ws = None
+                self._on_log("WARN", f"Global Gateway Relay reconnecting ({exc})")
                 if not self._stop_ev.is_set():
                     await asyncio.sleep(4)
