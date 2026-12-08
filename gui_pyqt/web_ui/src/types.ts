@@ -38,6 +38,7 @@ export interface GridNodeAllocation {
   total_ram_gb: number;
   allocated_ram_gb: number;
   locked_ram_gb: number;
+  ram_used_gb?: number;
   gpu_count: number;
   gpu_name: string;
   gpu_vram_mb: number;
@@ -59,6 +60,24 @@ export interface GridShardInfo {
   task_id: string;
   output: string;
   elapsed_ms: number;
+  target_samples?: number;
+  metrics?: {
+    samples?: number;
+    samples_per_sec?: number;
+    elapsed_ms?: number;
+    cores_used?: number;
+    ops?: number;
+    estimate?: number;
+  };
+}
+
+export interface GridTelemetryPoint {
+  ts: number;
+  cpu_pct: number;
+  ram_pct: number;
+  ram_used_gb: number;
+  locked_cores: number;
+  throughput_sps: number;
 }
 
 export interface GridJobInfo {
@@ -69,6 +88,35 @@ export interface GridJobInfo {
   finished_at: number | null;
   total_cores: number;
   total_ram_gb: number;
+  options?: {
+    preset?: string;
+    samples?: number;
+    seed?: number;
+    timeout?: number;
+    use_gpu?: boolean;
+  };
+  aggregated?: {
+    kind: string;
+    preset?: string;
+    estimate?: number;
+    std_error?: number;
+    error_pct?: number | null;
+    total_samples?: number;
+    total_hits?: number;
+    throughput_sps?: number;
+    total_ops?: number;
+    cores_used?: number;
+    wall_ms?: number;
+    ops_per_sec?: number;
+    shards_done: number;
+    shards_total: number;
+  } | null;
+  convergence?: Array<{
+    step: number;
+    samples: number;
+    estimate: number;
+    std_error: number;
+  }>;
   shards: GridShardInfo[];
 }
 
@@ -80,14 +128,18 @@ export interface ComputeGridState {
     allocated_cores: number;
     locked_cores: number;
     free_cores: number;
+    avg_cpu_pct?: number;
     total_ram_gb: number;
     allocated_ram_gb: number;
     locked_ram_gb: number;
+    used_ram_gb?: number;
+    avg_ram_pct?: number;
     free_ram_gb: number;
     total_vram_gb: number;
   };
   nodes: GridNodeAllocation[];
   jobs: GridJobInfo[];
+  telemetry_history?: GridTelemetryPoint[];
 }
 
 export interface NodeCapabilities {

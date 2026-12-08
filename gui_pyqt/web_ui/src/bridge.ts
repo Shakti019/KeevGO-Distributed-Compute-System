@@ -55,6 +55,9 @@ interface QtWebChannelObject {
   get_grid_state?: (cb: (jsonStr: string) => void) => void;
   update_grid_allocation?: (nodeId: string, pool: string, cores: number, ramGb: number, gpuEnabled: boolean) => void;
   submit_grid_job?: (jobType: string, payload: string, requestedCores: number, useGpu: boolean, cb: (jsonStr: string) => void) => void;
+  submit_grid_job_with_options?: (jobType: string, payload: string, requestedCores: number, useGpu: boolean, optionsJson: string, cb: (jsonStr: string) => void) => void;
+  retry_grid_shard?: (jobId: string, shardId: string, cb: (ok: boolean) => void) => void;
+  refresh_grid_telemetry?: () => void;
   stop_grid_job?: (jobId: string) => void;
   clean_grid_jobs?: () => void;
   hardware_control_json?: { connect: (cb: (jsonStr: string) => void) => void };
@@ -321,8 +324,18 @@ class KeevGOClientBridge {
     this.qtObj?.update_grid_allocation?.(nodeId, pool, cores, ramGb, gpuEnabled);
   }
 
-  submitGridJob(jobType: string, payload: string, requestedCores: number, useGpu: boolean): Promise<{ ok: boolean; error?: string; job_id?: string }> {
+  submitGridJob(jobType: string, payload: string, requestedCores: number, useGpu: boolean, options?: Record<string, unknown>): Promise<{ ok: boolean; error?: string; job_id?: string }> {
     return new Promise((resolve) => {
+      if (options && this.qtObj?.submit_grid_job_with_options) {
+        this.qtObj.submit_grid_job_with_options(jobType, payload, requestedCores, useGpu, JSON.stringify(options), (raw) => {
+          try {
+            resolve(JSON.parse(raw));
+          } catch {
+            resolve({ ok: false, error: "Invalid response" });
+          }
+        });
+        return;
+      }
       if (this.qtObj?.submit_grid_job) {
         this.qtObj.submit_grid_job(jobType, payload, requestedCores, useGpu, (raw) => {
           try {
@@ -335,6 +348,20 @@ class KeevGOClientBridge {
       }
       resolve({ ok: false, error: "Compute Grid bridge unavailable" });
     });
+  }
+
+  retryGridShard(jobId: string, shardId: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      if (this.qtObj?.retry_grid_shard) {
+        this.qtObj.retry_grid_shard(jobId, shardId, (ok) => resolve(Boolean(ok)));
+        return;
+      }
+      resolve(false);
+    });
+  }
+
+  refreshGridTelemetry() {
+    this.qtObj?.refresh_grid_telemetry?.();
   }
 
   stopGridJob(jobId: string) {

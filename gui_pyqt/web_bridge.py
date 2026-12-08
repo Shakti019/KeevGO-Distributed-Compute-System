@@ -421,6 +421,29 @@ class WebBridgeAdapter(QObject):
     def submit_grid_job(self, job_type: str, payload: str, requested_cores: int, use_gpu: bool) -> str:
         return json.dumps(self.compute_grid.submit_job(job_type, payload, requested_cores, use_gpu))
 
+    @pyqtSlot(str, str, int, bool, str, result=str)
+    def submit_grid_job_with_options(
+        self, job_type: str, payload: str, requested_cores: int, use_gpu: bool, options_json: str
+    ) -> str:
+        try:
+            opts = json.loads(options_json) if options_json else {}
+        except Exception:
+            opts = {}
+        return json.dumps(self.compute_grid.submit_job(job_type, payload, requested_cores, use_gpu, options=opts))
+
+    @pyqtSlot(str, str, result=bool)
+    def retry_grid_shard(self, job_id: str, shard_id: str) -> bool:
+        return self.compute_grid.retry_shard(job_id, shard_id)
+
+    @pyqtSlot()
+    def refresh_grid_telemetry(self):
+        for gn in self.global_relay.get_active_nodes():
+            gnid = str(gn.get("id") or "")
+            if gnid:
+                tid = self.global_relay.send_task(gnid, "hardware.snapshot", {"step_id": "hw_snap"})
+                if tid:
+                    self._hw_snap_tasks.add(tid)
+
     @pyqtSlot(str)
     def stop_grid_job(self, job_id: str):
         self.compute_grid.stop_job(job_id)
