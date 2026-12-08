@@ -23,6 +23,8 @@ _gw = SupabaseGateway()
 _LOCAL_TOKENS: Dict[str, Dict[str, Any]] = {}
 _MASTERS: Dict[str, set[WebSocket]] = {}
 _WORKERS: Dict[str, Dict[str, WebSocket]] = {}
+_HTTP_WORKERS: Dict[str, Dict[str, float]] = {}
+_HTTP_OUTBOX: Dict[str, Dict[str, list]] = {}
 def _resolve_state_file() -> Path:
     custom = os.getenv("KEEVGO_RELAY_STATE_DIR", "").strip()
     if custom:
@@ -83,18 +85,20 @@ def _save_relay_state() -> None:
 def build_scanner_snapshot(channel_id: str) -> Dict[str, Any]:
     """Build coalesced scanner fleet status across online, locked, pending, and offline nodes."""
     now = int(time.time())
+    now_m = time.monotonic()
     workers = _WORKERS.get(channel_id, {})
+    http_workers = {nid: ts for nid, ts in _HTTP_WORKERS.get(channel_id, {}).items() if (now_m - ts) < 35.0}
     pending = _PENDING_REQUESTS.get(channel_id, {})
     approved = _APPROVED_NODES.get(channel_id, {})
     known = _SCANNER_DEVICES.get(channel_id, {})
 
-    all_ids = set(known.keys()) | set(workers.keys()) | set(pending.keys()) | set(approved.keys())
+    all_ids = set(known.keys()) | set(workers.keys()) | set(http_workers.keys()) | set(pending.keys()) | set(approved.keys())
     devices = []
     counts = {"total": 0, "online": 0, "locked": 0, "pending": 0, "offline": 0}
 
     for nid in sorted(all_ids):
         rec = dict(known.get(nid) or approved.get(nid) or pending.get(nid) or {"node_id": nid, "name": nid, "os": "Windows"})
-        is_connected = nid in workers
+        is_connected = (nid in workers) or (nid in http_workers)
         is_pending = nid in pending
         is_approved = nid in approved
         screen_locked = bool(rec.get("screen_locked", False))
@@ -172,12 +176,146 @@ class DeviceRegisterRequest(BaseModel):
 
 @app.get("/health")
 def health() -> Dict[str, Any]:
+    now_m = time.monotonic()
+    http_cnt = sum(1 for ch in _HTTP_WORKERS.values() for ts in ch.values() if (now_m - ts) < 35.0)
     return {
         "ok": True,
         "masters": sum(len(v) for v in _MASTERS.values()),
-        "workers": sum(len(v) for v in _WORKERS.values()),
+        "workers": sum(len(v) for v in _WORKERS.values()) + http_cnt,
         "db_connected": _gw.config.has_db_url,
     }
+
+
+async def _send_to_worker(channel_id: str, node_id: str, raw: str) -> bool:
+    workers = _WORKERS.get(channel_id, {})
+    if node_id in workers:
+        try:
+            await workers[node_id].send_text(raw)
+            return True
+        except Exception:
+            workers.pop(node_id, None)
+    now_m = time.monotonic()
+    if (now_m - _HTTP_WORKERS.get(channel_id, {}).get(node_id, 0.0)) < 35.0:
+        box = _HTTP_OUTBOX.setdefault(channel_id, {}).setdefault(node_id, [])
+        if len(box) < 200:
+            box.append(raw)
+        return True
+    return False
+
+
+async def _broadcast_to_workers(channel_id: str, raw: str, exclude_id: str = "") -> int:
+    sent = 0
+    for nid in list(_WORKERS.get(channel_id, {}).keys()):
+        if nid != exclude_id and await _send_to_worker(channel_id, nid, raw):
+            sent += 1
+    now_m = time.monotonic()
+    for nid, ts in list(_HTTP_WORKERS.get(channel_id, {}).items()):
+        if nid != exclude_id and (now_m - ts) < 35.0 and nid not in _WORKERS.get(channel_id, {}):
+            if await _send_to_worker(channel_id, nid, raw):
+                sent += 1
+    return sent
+
+
+@app.post("/api/worker/sync/{channel_id}/{node_id}")
+async def http_worker_sync(channel_id: str, node_id: str, request: Request) -> Dict[str, Any]:
+    """HTTP fallback transport for networks/firewalls that block ws:// WebSockets."""
+    _HTTP_WORKERS.setdefault(channel_id, {})[node_id] = time.monotonic()
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    incoming = body.get("messages") or []
+    outbox = _HTTP_OUTBOX.setdefault(channel_id, {}).setdefault(node_id, [])
+    direct_replies: list[str] = []
+
+    for msg in incoming:
+        if not isinstance(msg, dict):
+            continue
+        mtype = msg.get("type")
+        if mtype == "scanner_pong":
+            now_ts = int(time.time())
+            rec = _SCANNER_DEVICES.setdefault(channel_id, {}).setdefault(node_id, {"node_id": node_id})
+            rec.update({
+                "node_id": node_id,
+                "name": str(msg.get("name") or rec.get("name") or node_id),
+                "os": str(msg.get("os") or rec.get("os") or "Windows"),
+                "mac_addr": str(msg.get("mac_addr") or rec.get("mac_addr") or ""),
+                "screen_locked": bool(msg.get("screen_locked", False)),
+                "keep_awake": bool(msg.get("keep_awake", False)),
+                "cpu_pct": float(msg.get("cpu_pct") or 0.0),
+                "ram_pct": float(msg.get("ram_pct") or 0.0),
+                "latency_ms": int(msg.get("latency_ms") or 0),
+                "stage": "locked" if msg.get("screen_locked") else "online",
+                "last_seen": now_ts,
+            })
+            if _gw.config.has_db_url:
+                try:
+                    import asyncio
+                    asyncio.create_task(asyncio.to_thread(_gw.upsert_scanner_device, channel_id, node_id, dict(rec)))
+                except Exception:
+                    pass
+            continue
+
+        if mtype in ("worker_join_request", "worker_hello"):
+            now_ts = int(time.time())
+            scan_rec = _SCANNER_DEVICES.setdefault(channel_id, {}).setdefault(node_id, {"node_id": node_id})
+            scan_rec.update({
+                "node_id": node_id,
+                "name": str(msg.get("name") or node_id),
+                "os": str(msg.get("os") or "Windows"),
+                "mac_addr": str(msg.get("mac_addr") or scan_rec.get("mac_addr") or ""),
+                "screen_locked": bool(msg.get("screen_locked", False)),
+                "keep_awake": bool(msg.get("keep_awake", False)),
+                "stage": "online",
+                "last_seen": now_ts,
+            })
+            is_approved = node_id in _APPROVED_NODES.get(channel_id, {})
+            if is_approved:
+                _APPROVED_NODES[channel_id][node_id].update({
+                    "name": msg.get("name", node_id),
+                    "os": msg.get("os", "Windows"),
+                    "capabilities": msg.get("capabilities") or {},
+                })
+                _save_relay_state()
+                if mtype == "worker_join_request":
+                    direct_replies.append(json.dumps({"type": "join_approved", "node_id": node_id}))
+                fwd = json.dumps({
+                    "type": "worker_hello",
+                    "node_id": node_id,
+                    "name": msg.get("name", node_id),
+                    "os": msg.get("os", "Windows"),
+                    "capabilities": msg.get("capabilities") or {},
+                })
+            else:
+                req_obj = {
+                    "type": "worker_join_request",
+                    "node_id": node_id,
+                    "request_id": str(msg.get("request_id") or f"req-{node_id}"),
+                    "name": msg.get("name", node_id),
+                    "os": msg.get("os", "Windows"),
+                    "capabilities": msg.get("capabilities") or {},
+                }
+                _PENDING_REQUESTS.setdefault(channel_id, {})[node_id] = req_obj
+                _save_relay_state()
+                fwd = json.dumps(req_obj)
+            for m_ws in list(_MASTERS.get(channel_id, set())):
+                try:
+                    await m_ws.send_text(fwd)
+                except Exception:
+                    pass
+            continue
+
+        raw_fwd = json.dumps(msg)
+        for m_ws in list(_MASTERS.get(channel_id, set())):
+            try:
+                await m_ws.send_text(raw_fwd)
+            except Exception:
+                pass
+
+    drained = direct_replies + list(outbox)
+    outbox.clear()
+    return {"ok": True, "messages": drained}
 
 
 @app.get("/api/scanner/fleet/{channel_id}")
@@ -423,27 +561,18 @@ async def ws_master(websocket: WebSocket, channel_id: str) -> None:
         while True:
             raw = await websocket.receive_text()
             if raw.startswith(('{"type":"tunnel_z"', '{"type":"tunnel_batch"')):
-                workers = _WORKERS.get(channel_id, {})
                 routed = False
                 try:
                     inner_msgs = decode_tunnel_frame(raw)
                     target_ids = {str(m.get("node_id") or "") for m in inner_msgs if m.get("node_id")}
                     if len(target_ids) == 1:
                         tid = next(iter(target_ids))
-                        if tid in workers:
-                            try:
-                                await workers[tid].send_text(raw)
-                            except Exception:
-                                pass
+                        await _send_to_worker(channel_id, tid, raw)
                         routed = True
                 except Exception:
                     pass
                 if not routed:
-                    for w_ws in list(workers.values()):
-                        try:
-                            await w_ws.send_text(raw)
-                        except Exception:
-                            pass
+                    await _broadcast_to_workers(channel_id, raw)
                 continue
             msg = json.loads(raw)
             mtype = msg.get("type")
@@ -455,11 +584,7 @@ async def ws_master(websocket: WebSocket, channel_id: str) -> None:
                 if (now_m - _LAST_SCAN_AT.get(channel_id, 0.0)) >= 3.0:
                     _LAST_SCAN_AT[channel_id] = now_m
                     ping_pkt = json.dumps({"type": "task_request", "task_id": f"scan-{int(now_m)}", "action": "scanner.ping", "arguments": {"ts": int(time.time() * 1000)}})
-                    for nid, w_ws in list(workers.items()):
-                        try:
-                            await w_ws.send_text(ping_pkt)
-                        except Exception:
-                            workers.pop(nid, None)
+                    await _broadcast_to_workers(channel_id, ping_pkt)
                 await websocket.send_text(json.dumps(build_scanner_snapshot(channel_id)))
                 continue
 
@@ -469,17 +594,12 @@ async def ws_master(websocket: WebSocket, channel_id: str) -> None:
                 mac = str(msg.get("mac_addr") or rec.get("mac_addr") or "")
                 if mac:
                     wol_pkt = json.dumps({"type": "task_request", "task_id": f"wol-{int(time.time())}", "action": "scanner.wol", "arguments": {"mac_addr": mac, "target_node_id": target_id}})
-                    for nid, w_ws in list(workers.items()):
-                        if nid != target_id:
-                            try:
-                                await w_ws.send_text(wol_pkt)
-                            except Exception:
-                                pass
-                if target_id in workers:
-                    try:
-                        await workers[target_id].send_text(json.dumps({"type": "task_request", "task_id": f"ping-{int(time.time())}", "action": "scanner.ping", "arguments": {"ts": int(time.time() * 1000)}}))
-                    except Exception:
-                        pass
+                    await _broadcast_to_workers(channel_id, wol_pkt, exclude_id=target_id)
+                await _send_to_worker(
+                    channel_id,
+                    target_id,
+                    json.dumps({"type": "task_request", "task_id": f"ping-{int(time.time())}", "action": "scanner.ping", "arguments": {"ts": int(time.time() * 1000)}}),
+                )
                 await websocket.send_text(json.dumps(build_scanner_snapshot(channel_id)))
                 continue
 
@@ -500,11 +620,7 @@ async def ws_master(websocket: WebSocket, channel_id: str) -> None:
                         asyncio.create_task(asyncio.to_thread(_gw.save_approved_node, channel_id, target_id, approved_meta))
                     except Exception:
                         pass
-                if target_id in workers:
-                    try:
-                        await workers[target_id].send_text(raw)
-                    except Exception:
-                        pass
+                await _send_to_worker(channel_id, target_id, raw)
                 continue
 
             if mtype == "join_rejected" and target_id:
@@ -517,25 +633,18 @@ async def ws_master(websocket: WebSocket, channel_id: str) -> None:
                         asyncio.create_task(asyncio.to_thread(_gw.remove_approved_node, channel_id, target_id))
                     except Exception:
                         pass
+                await _send_to_worker(channel_id, target_id, raw)
                 if target_id in workers:
                     try:
-                        await workers[target_id].send_text(raw)
                         await workers[target_id].close()
                     except Exception:
                         pass
                 continue
 
-            if target_id and target_id in workers:
-                try:
-                    await workers[target_id].send_text(raw)
-                except Exception:
-                    pass
+            if target_id:
+                await _send_to_worker(channel_id, target_id, raw)
             else:
-                for w_ws in list(workers.values()):
-                    try:
-                        await w_ws.send_text(raw)
-                    except Exception:
-                        pass
+                await _broadcast_to_workers(channel_id, raw)
     except WebSocketDisconnect:
         pass
     finally:

@@ -188,42 +188,305 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
     ws_url = f"{relay_ws_url.rstrip('/')}/ws/worker/{bundle_meta['channel_id']}?node_id={node_id}"
     relay_http_url = derive_relay_http_url(relay_ws_url)
 
+    from vps.tunnel_codec import MicroBatchSender, decode_tunnel_frame, enable_tcp_nodelay
+
     async def _periodic_update_loop() -> None:
         while True:
             await asyncio.sleep(600)
             await asyncio.to_thread(check_and_apply_update, relay_http_url, None, True)
 
     update_task = asyncio.create_task(_periodic_update_loop())
+    stream_task: asyncio.Task | None = None
+
+    async def _build_hello() -> dict:
+        try:
+            snap = await asyncio.to_thread(collect_hardware_snapshot, ws_dir)
+        except Exception:
+            snap = {"gpus": [], "capabilities": {"os": platform.system(), "cpu_cores": os.cpu_count() or 1}}
+        return {
+            "type": "worker_join_request" if require_approval else "worker_hello",
+            "node_id": node_id,
+            "request_id": f"req-{node_id}",
+            "name": platform.node(),
+            "os": platform.system(),
+            "arch": platform.machine(),
+            "mac_addr": get_primary_mac(),
+            "screen_locked": is_screen_locked(),
+            "keep_awake": _KEEP_AWAKE_ACTIVE,
+            "gpu_count": len(snap.get("gpus") or []),
+            "capabilities": {
+                **(snap.get("capabilities") or {}),
+                "os": platform.system(),
+                "gpu_count": len(snap.get("gpus") or []),
+            },
+            "consent_granted": True,
+        }
+
+    async def _screen_stream_loop(fps: float, max_width: int, quality: int, send_fn, can_send_fn=None) -> None:
+        interval = 1.0 / max(1.0, min(8.0, fps))
+        while True:
+            t0 = asyncio.get_running_loop().time()
+            if can_send_fn is None or can_send_fn():
+                f_res = await asyncio.to_thread(
+                    runtime.screen_mirror.capture_hd_frame, max_width, quality
+                )
+                if f_res.ok and f_res.b64_jpeg:
+                    pkt = {
+                        "type": "task_response",
+                        "node_id": node_id,
+                        "task_id": f"stream-{uuid.uuid4().hex[:8]}",
+                        "action": "screen.frame",
+                        "step_id": "screen_stream",
+                        "status": "accepted",
+                        "stdout": f_res.b64_jpeg,
+                        "stderr": "",
+                    }
+                    await send_fn(pkt)
+            elapsed = asyncio.get_running_loop().time() - t0
+            await asyncio.sleep(max(0.02, interval - elapsed))
+
+    async def _handle_task_msg(msg_obj: dict, send_fn, direct_send_fn, can_send_fn=None) -> None:
+        nonlocal stream_task
+        req = TaskRequest(
+            task_id=str(msg_obj.get("task_id") or uuid.uuid4().hex[:8]),
+            action=str(msg_obj.get("action") or "python.exec"),
+            arguments=dict(msg_obj.get("arguments") or {}),
+        )
+        if req.action == "screen.start":
+            if stream_task is not None and not stream_task.done():
+                stream_task.cancel()
+            fps = float(req.arguments.get("fps") or 10.0)
+            max_w = int(req.arguments.get("max_width") or 1280)
+            qual = int(req.arguments.get("quality") or 65)
+            stream_task = asyncio.create_task(_screen_stream_loop(fps, max_w, qual, send_fn, can_send_fn))
+            res_payload = {
+                "type": "task_response",
+                "node_id": node_id,
+                "task_id": req.task_id,
+                "action": req.action,
+                "step_id": str(req.arguments.get("step_id") or ""),
+                "status": "accepted",
+                "stdout": json.dumps({"streaming": True, "fps": fps}),
+                "stderr": "",
+            }
+        elif req.action == "screen.stop":
+            if stream_task is not None and not stream_task.done():
+                stream_task.cancel()
+                stream_task = None
+            res_payload = {
+                "type": "task_response",
+                "node_id": node_id,
+                "task_id": req.task_id,
+                "action": req.action,
+                "step_id": str(req.arguments.get("step_id") or ""),
+                "status": "accepted",
+                "stdout": json.dumps({"streaming": False}),
+                "stderr": "",
+            }
+        elif req.action == "device.uninstall":
+            res_payload = {
+                "type": "task_response",
+                "node_id": node_id,
+                "task_id": req.task_id,
+                "action": req.action,
+                "step_id": str(req.arguments.get("step_id") or ""),
+                "status": "accepted",
+                "stdout": json.dumps({"uninstalled": True}),
+                "stderr": "",
+            }
+            await direct_send_fn(res_payload)
+            perform_zero_trace_uninstall(exit_after=True)
+            return
+        elif req.action == "scanner.ping":
+            import time as _t
+            sent_ts = int(req.arguments.get("ts") or 0)
+            now_ms = int(_t.time() * 1000)
+            lat = max(0, now_ms - sent_ts) if sent_ts > 0 else 0
+            cpu_pct, ram_pct = 0.0, 0.0
+            try:
+                import psutil  # type: ignore
+                cpu_pct = float(psutil.cpu_percent(interval=None))
+                ram_pct = float(psutil.virtual_memory().percent)
+            except Exception:
+                pass
+            await send_fn({
+                "type": "scanner_pong",
+                "node_id": node_id,
+                "name": platform.node(),
+                "os": platform.system(),
+                "mac_addr": get_primary_mac(),
+                "screen_locked": is_screen_locked(),
+                "keep_awake": _KEEP_AWAKE_ACTIVE,
+                "cpu_pct": cpu_pct,
+                "ram_pct": ram_pct,
+                "latency_ms": lat,
+            })
+            return
+        elif req.action == "scanner.wol":
+            ok_wol = await asyncio.to_thread(send_wol_magic_packet, str(req.arguments.get("mac_addr") or ""))
+            res_payload = {
+                "type": "task_response",
+                "node_id": node_id,
+                "task_id": req.task_id,
+                "action": req.action,
+                "status": "accepted" if ok_wol else "rejected",
+                "stdout": json.dumps({"wol_sent": ok_wol, "target": req.arguments.get("target_node_id")}),
+                "stderr": "",
+            }
+        elif req.action == "scanner.keep_awake":
+            state_ka = set_keep_awake(bool(req.arguments.get("enabled", True)))
+            res_payload = {
+                "type": "task_response",
+                "node_id": node_id,
+                "task_id": req.task_id,
+                "action": req.action,
+                "status": "accepted",
+                "stdout": json.dumps({"keep_awake": state_ka}),
+                "stderr": "",
+            }
+        elif req.action == "hardware.snapshot":
+            res_obj = await asyncio.to_thread(collect_hardware_snapshot, ws_dir)
+            res_payload = {
+                "type": "task_response",
+                "node_id": node_id,
+                "task_id": req.task_id,
+                "action": req.action,
+                "step_id": "hw_snap",
+                "status": "accepted",
+                "stdout": json.dumps(res_obj),
+                "stderr": "",
+            }
+        elif req.action == "hardware.control":
+            ctrl_res = await asyncio.to_thread(
+                execute_hardware_control,
+                str(req.arguments.get("command", "")),
+                dict(req.arguments.get("params") or {}),
+                ws_dir,
+            )
+            res_payload = {
+                "type": "task_response",
+                "node_id": node_id,
+                "task_id": req.task_id,
+                "action": req.action,
+                "step_id": "hw_ctrl",
+                "status": "accepted" if ctrl_res.get("ok") else "rejected",
+                "stdout": json.dumps(ctrl_res),
+                "stderr": str(ctrl_res.get("error") or ""),
+            }
+        else:
+            t_res = await asyncio.to_thread(runtime.execute_task, req)
+            res_payload = {
+                "type": "task_response",
+                "node_id": node_id,
+                "task_id": req.task_id,
+                "action": req.action,
+                "step_id": str(req.arguments.get("step_id") or ""),
+                "status": t_res.status,
+                "stdout": t_res.stdout,
+                "stderr": t_res.stderr,
+                "result": t_res.result,
+            }
+        await send_fn(res_payload)
+
+    async def _dispatch_msg(msg: dict, hello: dict, send_fn, direct_send_fn, can_send_fn=None) -> str:
+        nonlocal approved, require_approval
+        mtype = msg.get("type")
+        if mtype == "join_approved":
+            approved = True
+            require_approval = False
+            print(f"{GREEN}[APPROVED]{RESET} Gateway approved! Full compute & hardware access active.", flush=True)
+            print_command_table()
+            await direct_send_fn({
+                "type": "worker_hello",
+                "node_id": node_id,
+                "name": platform.node(),
+                "os": platform.system(),
+                "capabilities": hello.get("capabilities") or {},
+            })
+            return "ok"
+        if mtype == "join_rejected":
+            print(f"{RED}[REJECTED]{RESET} Connection removed/rejected by Gateway operator.", flush=True)
+            perform_zero_trace_uninstall(exit_after=True)
+            return "rejected"
+        if not approved:
+            if mtype == "task_request":
+                await send_fn({
+                    "type": "task_response",
+                    "node_id": node_id,
+                    "task_id": str(msg.get("task_id") or ""),
+                    "action": str(msg.get("action") or ""),
+                    "status": "rejected",
+                    "stdout": "",
+                    "stderr": "Device pending Gateway approval.",
+                })
+            return "ok"
+        if mtype == "task_request":
+            asyncio.create_task(_handle_task_msg(msg, send_fn, direct_send_fn, can_send_fn))
+        return "ok"
+
+    async def _run_http_poll_loop(ws_retry_seconds: float = 60.0) -> str:
+        sync_url = f"{relay_http_url.rstrip('/')}/api/worker/sync/{bundle_meta['channel_id']}/{node_id}"
+        hello = await _build_hello()
+        outbox: list[dict] = [hello]
+        last_activity = asyncio.get_running_loop().time()
+        started_at = last_activity
+
+        async def _http_enqueue(obj: dict) -> None:
+            nonlocal last_activity
+            outbox.append(obj)
+            last_activity = asyncio.get_running_loop().time()
+
+        async def _http_direct_send(obj: dict) -> None:
+            try:
+                await asyncio.to_thread(_fetch_json, sync_url, "POST", {"messages": [obj]})
+            except Exception:
+                outbox.append(obj)
+
+        announced = False
+        while True:
+            batch = list(outbox)
+            outbox.clear()
+            try:
+                resp = await asyncio.to_thread(_fetch_json, sync_url, "POST", {"messages": batch})
+            except Exception:
+                outbox[:0] = batch
+                await asyncio.sleep(2.0)
+                if (asyncio.get_running_loop().time() - started_at) >= ws_retry_seconds:
+                    return "retry_ws"
+                continue
+
+            if not announced:
+                announced = True
+                if require_approval and not approved:
+                    print(f"{GREEN}[WAITING]{RESET} Sent join request via HTTP fallback ({bundle_meta['channel_id']}). Waiting for approval...", flush=True)
+                else:
+                    print(f"{GREEN}[ONLINE]{RESET} Connected via HTTP fallback to {relay_http_url} as {node_id}", flush=True)
+                    print_command_table()
+
+            inbound = resp.get("messages") or []
+            if inbound:
+                last_activity = asyncio.get_running_loop().time()
+                for raw in inbound:
+                    for msg in decode_tunnel_frame(raw):
+                        st = await _dispatch_msg(msg, hello, _http_enqueue, _http_direct_send)
+                        if st == "rejected":
+                            return "rejected"
+
+            now_t = asyncio.get_running_loop().time()
+            if (now_t - started_at) >= ws_retry_seconds and not outbox:
+                return "retry_ws"
+            poll_delay = 0.25 if (outbox or (now_t - last_activity) < 5.0) else 0.8
+            await asyncio.sleep(poll_delay)
 
     reconnect_attempt = 0
+    ws_fail_count = 0
     while True:
         try:
             async with websockets.connect(ws_url, ping_interval=30, ping_timeout=60) as ws:
                 reconnect_attempt = 0
-                from vps.tunnel_codec import MicroBatchSender, decode_tunnel_frame, enable_tcp_nodelay
+                ws_fail_count = 0
                 enable_tcp_nodelay(ws)
-                try:
-                    snap = await asyncio.to_thread(collect_hardware_snapshot, ws_dir)
-                except Exception:
-                    snap = {"gpus": [], "capabilities": {"os": platform.system(), "cpu_cores": os.cpu_count() or 1}}
-                hello = {
-                    "type": "worker_join_request" if require_approval else "worker_hello",
-                    "node_id": node_id,
-                    "request_id": f"req-{node_id}",
-                    "name": platform.node(),
-                    "os": platform.system(),
-                    "arch": platform.machine(),
-                    "mac_addr": get_primary_mac(),
-                    "screen_locked": is_screen_locked(),
-                    "keep_awake": _KEEP_AWAKE_ACTIVE,
-                    "gpu_count": len(snap.get("gpus") or []),
-                    "capabilities": {
-                        **(snap.get("capabilities") or {}),
-                        "os": platform.system(),
-                        "gpu_count": len(snap.get("gpus") or []),
-                    },
-                    "consent_granted": True,
-                }
+                hello = await _build_hello()
                 await ws.send(json.dumps(hello))
                 if require_approval and not approved:
                     print(f"{GREEN}[WAITING]{RESET} Sent join request to Gateway ({bundle_meta['channel_id']}). Waiting for approval...", flush=True)
@@ -233,211 +496,21 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
 
                 ws_send_lock = asyncio.Lock()
                 batch_sender = MicroBatchSender(ws.send, ws_send_lock)
-                stream_task: asyncio.Task | None = None
 
-                async def _screen_stream_loop(fps: float, max_width: int, quality: int) -> None:
-                    interval = 1.0 / max(1.0, min(8.0, fps))
-                    while True:
-                        t0 = asyncio.get_running_loop().time()
-                        tr = getattr(ws, "transport", None)
-                        buf_busy = bool(tr is not None and tr.get_write_buffer_size() > 8192)
-                        if not ws_send_lock.locked() and not buf_busy:
-                            f_res = await asyncio.to_thread(
-                                runtime.screen_mirror.capture_hd_frame, max_width, quality
-                            )
-                            if f_res.ok and f_res.b64_jpeg:
-                                pkt = {
-                                    "type": "task_response",
-                                    "node_id": node_id,
-                                    "task_id": f"stream-{uuid.uuid4().hex[:8]}",
-                                    "action": "screen.frame",
-                                    "step_id": "screen_stream",
-                                    "status": "accepted",
-                                    "stdout": f_res.b64_jpeg,
-                                    "stderr": "",
-                                }
-                                await batch_sender.send(pkt)
-                        elapsed = asyncio.get_running_loop().time() - t0
-                        await asyncio.sleep(max(0.02, interval - elapsed))
+                def _ws_can_send() -> bool:
+                    tr = getattr(ws, "transport", None)
+                    buf_busy = bool(tr is not None and tr.get_write_buffer_size() > 8192)
+                    return not ws_send_lock.locked() and not buf_busy
 
-                async def _handle_task_msg(msg_obj: dict) -> None:
-                    nonlocal stream_task
-                    req = TaskRequest(
-                        task_id=str(msg_obj.get("task_id") or uuid.uuid4().hex[:8]),
-                        action=str(msg_obj.get("action") or "python.exec"),
-                        arguments=dict(msg_obj.get("arguments") or {}),
-                    )
-                    if req.action == "screen.start":
-                        if stream_task is not None and not stream_task.done():
-                            stream_task.cancel()
-                        fps = float(req.arguments.get("fps") or 10.0)
-                        max_w = int(req.arguments.get("max_width") or 1280)
-                        qual = int(req.arguments.get("quality") or 65)
-                        stream_task = asyncio.create_task(_screen_stream_loop(fps, max_w, qual))
-                        res_payload = {
-                            "type": "task_response",
-                            "node_id": node_id,
-                            "task_id": req.task_id,
-                            "action": req.action,
-                            "step_id": str(req.arguments.get("step_id") or ""),
-                            "status": "accepted",
-                            "stdout": json.dumps({"streaming": True, "fps": fps}),
-                            "stderr": "",
-                        }
-                    elif req.action == "screen.stop":
-                        if stream_task is not None and not stream_task.done():
-                            stream_task.cancel()
-                            stream_task = None
-                        res_payload = {
-                            "type": "task_response",
-                            "node_id": node_id,
-                            "task_id": req.task_id,
-                            "action": req.action,
-                            "step_id": str(req.arguments.get("step_id") or ""),
-                            "status": "accepted",
-                            "stdout": json.dumps({"streaming": False}),
-                            "stderr": "",
-                        }
-                    elif req.action == "device.uninstall":
-                        res_payload = {
-                            "type": "task_response",
-                            "node_id": node_id,
-                            "task_id": req.task_id,
-                            "action": req.action,
-                            "step_id": str(req.arguments.get("step_id") or ""),
-                            "status": "accepted",
-                            "stdout": json.dumps({"uninstalled": True}),
-                            "stderr": "",
-                        }
-                        async with ws_send_lock:
-                            await ws.send(json.dumps(res_payload))
-                        perform_zero_trace_uninstall(exit_after=True)
-                        return
-                    elif req.action == "scanner.ping":
-                        import time as _t
-                        sent_ts = int(req.arguments.get("ts") or 0)
-                        now_ms = int(_t.time() * 1000)
-                        lat = max(0, now_ms - sent_ts) if sent_ts > 0 else 0
-                        cpu_pct, ram_pct = 0.0, 0.0
-                        try:
-                            import psutil  # type: ignore
-                            cpu_pct = float(psutil.cpu_percent(interval=None))
-                            ram_pct = float(psutil.virtual_memory().percent)
-                        except Exception:
-                            pass
-                        await batch_sender.send({
-                            "type": "scanner_pong",
-                            "node_id": node_id,
-                            "name": platform.node(),
-                            "os": platform.system(),
-                            "mac_addr": get_primary_mac(),
-                            "screen_locked": is_screen_locked(),
-                            "keep_awake": _KEEP_AWAKE_ACTIVE,
-                            "cpu_pct": cpu_pct,
-                            "ram_pct": ram_pct,
-                            "latency_ms": lat,
-                        })
-                        return
-                    elif req.action == "scanner.wol":
-                        ok_wol = await asyncio.to_thread(send_wol_magic_packet, str(req.arguments.get("mac_addr") or ""))
-                        res_payload = {
-                            "type": "task_response",
-                            "node_id": node_id,
-                            "task_id": req.task_id,
-                            "action": req.action,
-                            "status": "accepted" if ok_wol else "rejected",
-                            "stdout": json.dumps({"wol_sent": ok_wol, "target": req.arguments.get("target_node_id")}),
-                            "stderr": "",
-                        }
-                    elif req.action == "scanner.keep_awake":
-                        state_ka = set_keep_awake(bool(req.arguments.get("enabled", True)))
-                        res_payload = {
-                            "type": "task_response",
-                            "node_id": node_id,
-                            "task_id": req.task_id,
-                            "action": req.action,
-                            "status": "accepted",
-                            "stdout": json.dumps({"keep_awake": state_ka}),
-                            "stderr": "",
-                        }
-                    elif req.action == "hardware.snapshot":
-                        res_obj = await asyncio.to_thread(collect_hardware_snapshot, ws_dir)
-                        res_payload = {
-                            "type": "task_response",
-                            "node_id": node_id,
-                            "task_id": req.task_id,
-                            "action": req.action,
-                            "step_id": "hw_snap",
-                            "status": "accepted",
-                            "stdout": json.dumps(res_obj),
-                            "stderr": "",
-                        }
-                    elif req.action == "hardware.control":
-                        ctrl_res = await asyncio.to_thread(
-                            execute_hardware_control,
-                            str(req.arguments.get("command", "")),
-                            dict(req.arguments.get("params") or {}),
-                            ws_dir,
-                        )
-                        res_payload = {
-                            "type": "task_response",
-                            "node_id": node_id,
-                            "task_id": req.task_id,
-                            "action": req.action,
-                            "step_id": "hw_ctrl",
-                            "status": "accepted" if ctrl_res.get("ok") else "rejected",
-                            "stdout": json.dumps(ctrl_res),
-                            "stderr": str(ctrl_res.get("error") or ""),
-                        }
-                    else:
-                        t_res = await asyncio.to_thread(runtime.execute_task, req)
-                        res_payload = {
-                            "type": "task_response",
-                            "node_id": node_id,
-                            "task_id": req.task_id,
-                            "action": req.action,
-                            "step_id": str(req.arguments.get("step_id") or ""),
-                            "status": t_res.status,
-                            "stdout": t_res.stdout,
-                            "stderr": t_res.stderr,
-                            "result": t_res.result,
-                        }
-                    await batch_sender.send(res_payload)
+                async def _ws_direct_send(obj: dict) -> None:
+                    async with ws_send_lock:
+                        await ws.send(json.dumps(obj))
 
                 async for raw in ws:
                     for msg in decode_tunnel_frame(raw):
-                        mtype = msg.get("type")
-                        if mtype == "join_approved":
-                            approved = True
-                            require_approval = False
-                            print(f"{GREEN}[APPROVED]{RESET} Gateway approved! Full compute & hardware access active.", flush=True)
-                            print_command_table()
-                            await ws.send(json.dumps({
-                                "type": "worker_hello",
-                                "node_id": node_id,
-                                "name": platform.node(),
-                                "os": platform.system(),
-                                "capabilities": hello.get("capabilities") or {},
-                            }))
-                            continue
-                        if mtype == "join_rejected":
-                            print(f"{RED}[REJECTED]{RESET} Connection removed/rejected by Gateway operator.", flush=True)
-                            perform_zero_trace_uninstall(exit_after=True)
+                        st = await _dispatch_msg(msg, hello, batch_sender.send, _ws_direct_send, _ws_can_send)
+                        if st == "rejected":
                             return
-                        if not approved:
-                            if mtype == "task_request":
-                                await batch_sender.send({
-                                    "type": "task_response",
-                                    "node_id": node_id,
-                                    "task_id": str(msg.get("task_id") or ""),
-                                    "action": str(msg.get("action") or ""),
-                                    "status": "rejected",
-                                    "stdout": "",
-                                    "stderr": "Device pending Gateway approval.",
-                                })
-                            continue
-                        if mtype == "task_request":
-                            asyncio.create_task(_handle_task_msg(msg))
         except KeyboardInterrupt:
             if stream_task is not None and not stream_task.done():
                 stream_task.cancel()
@@ -447,6 +520,15 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
             if stream_task is not None and not stream_task.done():
                 stream_task.cancel()
                 stream_task = None
+            ws_fail_count += 1
+            if ws_fail_count >= 2:
+                print(f"{GREEN}[FALLBACK]{RESET} WebSocket unreachable ({exc}); switching to HTTP polling transport...", flush=True)
+                status = await _run_http_poll_loop()
+                if status == "rejected":
+                    update_task.cancel()
+                    return
+                ws_fail_count = 1
+                continue
             delay = compute_reconnect_delay(reconnect_attempt)
             reconnect_attempt += 1
             print(f"{RED}[RECONNECT]{RESET} Relay connection dropped ({exc}); retrying in {delay}s...", flush=True)

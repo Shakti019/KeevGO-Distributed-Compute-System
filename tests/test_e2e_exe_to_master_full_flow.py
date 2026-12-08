@@ -250,6 +250,129 @@ class TestE2EExeToMasterFullFlow(unittest.TestCase):
             finally:
                 os.environ.pop("KEEVGO_RELAY_STATE_DIR", None)
 
+    def test_http_polling_fallback_when_websocket_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["KEEVGO_RELAY_STATE_DIR"] = tmp
+            os.environ["KEEVGO_BUNDLE_DIR"] = str(Path(tmp) / "bundle")
+            try:
+                import importlib
+                import urllib.request
+                import vps.relay_server as rs
+                import vps.node_runner as nr
+                importlib.reload(rs)
+
+                port = _free_port()
+                ch = "user-http-fb"
+                rs._APPROVED_NODES.pop(ch, None)
+                rs._PENDING_REQUESTS.pop(ch, None)
+                rs._SCANNER_DEVICES.pop(ch, None)
+                rs._HTTP_WORKERS.pop(ch, None)
+                rs._HTTP_OUTBOX.pop(ch, None)
+
+                srv = uvicorn.Server(uvicorn.Config(rs.app, host="127.0.0.1", port=port, log_level="error"))
+                t_srv = threading.Thread(target=srv.run, daemon=True)
+                t_srv.start()
+                _wait_port(port)
+
+                task_responses = []
+                scanner_states = []
+                master = MasterRelayClient(
+                    on_nodes_changed=lambda: None,
+                    on_task_response=lambda resp: task_responses.append(resp),
+                    on_log=lambda lvl, msg: None,
+                    on_scanner_state=lambda st: scanner_states.append(st),
+                )
+                master.start("http-fb", f"http://127.0.0.1:{port}")
+
+                orig_ws_connect = websockets.connect
+
+                def _blocked_ws_connect(url, *args, **kwargs):
+                    if "/ws/worker/" in str(url):
+                        raise OSError("Simulated firewall blocking ws://")
+                    return orig_ws_connect(url, *args, **kwargs)
+
+                websockets.connect = _blocked_ws_connect
+                worker_loop_ref = {}
+
+                def _run_real_worker():
+                    loop = asyncio.new_event_loop()
+                    asyncio.set_event_loop(loop)
+                    worker_loop_ref["loop"] = loop
+                    task = loop.create_task(
+                        nr._run_worker_loop(
+                            f"ws://127.0.0.1:{port}",
+                            {"device_id": "vps-http01", "channel_id": ch, "require_approval": True},
+                        )
+                    )
+                    worker_loop_ref["task"] = task
+                    try:
+                        loop.run_until_complete(task)
+                    except asyncio.CancelledError:
+                        pass
+                    finally:
+                        loop.close()
+
+                wt = threading.Thread(target=_run_real_worker, daemon=True)
+                wt.start()
+
+                try:
+                    # Wait for worker to fall back to HTTP polling and submit join request
+                    for _ in range(80):
+                        if master.get_pending_nodes():
+                            break
+                        time.sleep(0.1)
+                    pending = master.get_pending_nodes()
+                    self.assertEqual(len(pending), 1)
+                    self.assertEqual(pending[0]["node_id"], "vps-http01")
+
+                    # Approve over Master -> delivered via HTTP outbox
+                    self.assertTrue(master.approve_node("vps-http01"))
+                    for _ in range(50):
+                        if any((n.get("id") or n.get("node_id")) == "vps-http01" for n in master.get_active_nodes()):
+                            break
+                        time.sleep(0.1)
+                    self.assertTrue(any((n.get("id") or n.get("node_id")) == "vps-http01" for n in master.get_active_nodes()))
+
+                    # Verify /health sees the HTTP-polling worker
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3) as r:
+                        health = json.loads(r.read().decode("utf-8"))
+                    self.assertGreaterEqual(health["workers"], 1)
+
+                    # Execute hardware.snapshot & python.exec over HTTP fallback
+                    master.send_task("vps-http01", "hardware.snapshot", {"step_id": "hw_snap"})
+                    master.send_task("vps-http01", "python.exec", {"code": "print(7 * 6)"})
+                    for _ in range(60):
+                        if len(task_responses) >= 2:
+                            break
+                        time.sleep(0.1)
+                    actions = {r["action"]: r for r in task_responses}
+                    self.assertIn("hardware.snapshot", actions)
+                    self.assertIn("cpu", json.loads(actions["hardware.snapshot"]["stdout"]))
+                    self.assertIn("python.exec", actions)
+                    self.assertIn("42", actions["python.exec"]["stdout"])
+
+                    # Scanner scan over HTTP fallback
+                    master.request_scanner_scan()
+                    for _ in range(40):
+                        if scanner_states and scanner_states[-1]["counts"]["online"] >= 1:
+                            break
+                        time.sleep(0.1)
+                    self.assertGreaterEqual(scanner_states[-1]["counts"]["online"], 1)
+                finally:
+                    websockets.connect = orig_ws_connect
+                    if "loop" in worker_loop_ref and "task" in worker_loop_ref:
+                        try:
+                            worker_loop_ref["loop"].call_soon_threadsafe(worker_loop_ref["task"].cancel)
+                        except Exception:
+                            pass
+                    master.stop()
+                    srv.should_exit = True
+                    t_srv.join(timeout=3)
+                    wt.join(timeout=3)
+            finally:
+                os.environ.pop("KEEVGO_RELAY_STATE_DIR", None)
+                os.environ.pop("KEEVGO_BUNDLE_DIR", None)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
