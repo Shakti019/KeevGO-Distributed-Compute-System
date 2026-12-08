@@ -517,6 +517,10 @@ def windows_connect_bootstrap(username: str, request: Request) -> str:
     base = str(request.base_url).rstrip("/")
     return (
         f'$ErrorActionPreference = "SilentlyContinue"\n'
+        f'function _dl($u, $p) {{\n'
+        f'  try {{ (New-Object System.Net.WebClient).DownloadFile($u, $p); return }} catch {{}}\n'
+        f'  Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p -TimeoutSec 30\n'
+        f'}}\n'
         f'Write-Host "`n  KeevGO Universal Auto-Heal & Connect (@{username})`n" -ForegroundColor Cyan\n'
         f'Stop-Process -Name keevgo -Force -ErrorAction SilentlyContinue\n'
         f'Start-Sleep -Milliseconds 400\n'
@@ -528,7 +532,7 @@ def windows_connect_bootstrap(username: str, request: Request) -> str:
         f'if ($is64) {{\n'
         f'  for ($i = 1; $i -le 3; $i++) {{\n'
         f'    try {{\n'
-        f'      Invoke-WebRequest -UseBasicParsing -Uri "{base}/dl/keevgo.exe" -OutFile $exe -TimeoutSec 30\n'
+        f'      _dl "{base}/dl/keevgo.exe" $exe\n'
         f'      if (Test-Path $exe) {{\n'
         f'        $bytes = [System.IO.File]::ReadAllBytes($exe)\n'
         f'        if ($bytes.Length -gt 5000000 -and $bytes[0] -eq 0x4D -and $bytes[1] -eq 0x5A) {{\n'
@@ -566,7 +570,7 @@ def windows_connect_bootstrap(username: str, request: Request) -> str:
         f'}}\n'
         f'$bundleZip = Join-Path $dir "keevgo_bundle.zip"\n'
         f'$bundleDir = Join-Path $dir "py_bundle"\n'
-        f'Invoke-WebRequest -UseBasicParsing -Uri "{base}/dl/keevgo_bundle.zip" -OutFile $bundleZip -TimeoutSec 30\n'
+        f'_dl "{base}/dl/keevgo_bundle.zip" $bundleZip\n'
         f'if (Test-Path $bundleDir) {{ Remove-Item -Recurse -Force $bundleDir }}\n'
         f'Expand-Archive -Path $bundleZip -DestinationPath $bundleDir -Force\n'
         f'Set-Location $bundleDir\n'
@@ -587,7 +591,7 @@ def windows_cmd_connect_bootstrap(username: str, request: Request) -> str:
     return (
         "@echo off\r\n"
         "taskkill /F /IM keevgo.exe >nul 2>&1\r\n"
-        f'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm \'{base}/ps-connect/{username}\' | iex"\r\n'
+        f'powershell -NoProfile -ExecutionPolicy Bypass -Command "(New-Object Net.WebClient).DownloadString(\'{base}/ps-connect/{username}\') | iex"\r\n'
     )
 
 
