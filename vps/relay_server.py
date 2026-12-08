@@ -204,13 +204,23 @@ async def broadcast_scanner_ping(channel_id: str) -> Dict[str, Any]:
     return snap
 
 
+_USER_CACHE: Dict[str, tuple[float, Dict[str, Any]]] = {}
+
+
 @app.get("/api/resolve-user/{handle}")
 def resolve_user_handle(handle: str, request: Request) -> Dict[str, Any]:
     """Resolve --username <handle> and auto-allocate global channel + server token."""
     clean = handle.strip().lower()
     if not clean:
         raise HTTPException(status_code=400, detail="Username is required")
-    user_info = _gw.resolve_user_by_handle(clean) if _gw.config.has_db_url else None
+    now_m = time.monotonic()
+    cached = _USER_CACHE.get(clean)
+    if cached and (now_m - cached[0]) < 300.0:
+        user_info = cached[1]
+    else:
+        user_info = _gw.resolve_user_by_handle(clean) if _gw.config.has_db_url else None
+        if user_info:
+            _USER_CACHE[clean] = (now_m, user_info)
     if user_info and user_info.get("status") != "active":
         raise HTTPException(status_code=403, detail=f"Account status is {user_info.get('status')}")
 
