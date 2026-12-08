@@ -431,7 +431,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
             asyncio.create_task(_handle_task_msg(msg, send_fn, direct_send_fn, can_send_fn))
         return "ok"
 
-    async def _run_http_poll_loop(ws_retry_seconds: float = 60.0) -> str:
+    async def _run_http_poll_loop(ws_retry_seconds: float = 3600.0) -> str:
         sync_url = f"{relay_http_url.rstrip('/')}/api/worker/sync/{bundle_meta['channel_id']}/{node_id}"
         hello = await _build_hello()
         outbox: list[dict] = [hello]
@@ -496,7 +496,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                 return
             continue
         try:
-            async with websockets.connect(ws_url, ping_interval=30, ping_timeout=60) as ws:
+            async with websockets.connect(ws_url, open_timeout=5, ping_interval=30, ping_timeout=60) as ws:
                 reconnect_attempt = 0
                 ws_fail_count = 0
                 enable_tcp_nodelay(ws)
