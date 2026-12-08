@@ -358,6 +358,26 @@ class TestE2EExeToMasterFullFlow(unittest.TestCase):
                             break
                         time.sleep(0.1)
                     self.assertGreaterEqual(scanner_states[-1]["counts"]["online"], 1)
+
+                    # Verify universal self-healing bootstrap endpoints & Python bundle zip
+                    import io, zipfile
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/dl/keevgo_bundle.zip", timeout=5) as r:
+                        zdata = r.read()
+                    with zipfile.ZipFile(io.BytesIO(zdata), "r") as zf:
+                        names = set(zf.namelist())
+                    self.assertIn("vps/node_runner.py", names)
+                    self.assertIn("worker/hardware_inspector.py", names)
+                    self.assertIn("bootstrap/runtime_worker.py", names)
+
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/ps-connect/kshaktisingh111", timeout=5) as r:
+                        ps_txt = r.read().decode("utf-8")
+                    self.assertIn("Stop-Process -Name keevgo", ps_txt)
+                    self.assertIn("/dl/keevgo_bundle.zip", ps_txt)
+
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/cmd-connect/kshaktisingh111", timeout=5) as r:
+                        cmd_txt = r.read().decode("utf-8")
+                    self.assertIn("taskkill /F /IM keevgo.exe", cmd_txt)
+                    self.assertIn("/ps-connect/kshaktisingh111", cmd_txt)
                 finally:
                     websockets.connect = orig_ws_connect
                     if "loop" in worker_loop_ref and "task" in worker_loop_ref:

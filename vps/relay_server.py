@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 from pathlib import Path
 import secrets
 import time
 from typing import Any, Dict, Optional
+import zipfile
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel
 
 from database.supabase_client import SupabaseGateway
@@ -478,23 +480,114 @@ sys.exit(subprocess.call([sys.executable, "-m", "vps.node_runner", "connect", "-
 '''
 
 
+_PY_BUNDLE_CACHE: bytes | None = None
+
+
+def _get_py_bundle_zip() -> bytes:
+    global _PY_BUNDLE_CACHE
+    if _PY_BUNDLE_CACHE is not None:
+        return _PY_BUNDLE_CACHE
+    root = Path(__file__).resolve().parent.parent
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for pkg in ("vps", "worker", "bootstrap"):
+            pkg_dir = root / pkg
+            if not pkg_dir.is_dir():
+                continue
+            for py_file in pkg_dir.rglob("*.py"):
+                if "__pycache__" in py_file.parts:
+                    continue
+                zf.write(py_file, arcname=str(py_file.relative_to(root)))
+    _PY_BUNDLE_CACHE = buf.getvalue()
+    return _PY_BUNDLE_CACHE
+
+
+@app.get("/dl/keevgo_bundle.zip")
+def download_python_bundle() -> Response:
+    data = _get_py_bundle_zip()
+    return Response(
+        content=data,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="keevgo_bundle.zip"'},
+    )
+
+
 @app.get("/ps-connect/{username}", response_class=PlainTextResponse)
 def windows_connect_bootstrap(username: str, request: Request) -> str:
     base = str(request.base_url).rstrip("/")
     return (
-        f'Write-Host "`n  KeevGO Global Setup & Connect (@{username})`n" -ForegroundColor Cyan\n'
+        f'$ErrorActionPreference = "SilentlyContinue"\n'
+        f'Write-Host "`n  KeevGO Universal Auto-Heal & Connect (@{username})`n" -ForegroundColor Cyan\n'
+        f'Stop-Process -Name keevgo -Force -ErrorAction SilentlyContinue\n'
+        f'Start-Sleep -Milliseconds 400\n'
         f'$dir = Join-Path $env:LOCALAPPDATA "KeevGO"\n'
         f'New-Item -ItemType Directory -Force -Path $dir | Out-Null\n'
         f'$exe = Join-Path $dir "keevgo.exe"\n'
-        f'for ($i = 1; $i -le 3; $i++) {{\n'
-        f'  try {{\n'
-        f'    Invoke-WebRequest -UseBasicParsing -Uri "{base}/dl/keevgo.exe" -OutFile $exe\n'
-        f'    $bytes = [System.IO.File]::ReadAllBytes($exe)\n'
-        f'    if ($bytes.Length -gt 5000000 -and $bytes[0] -eq 0x4D -and $bytes[1] -eq 0x5A) {{ break }}\n'
-        f'  }} catch {{}}\n'
-        f'  Start-Sleep -Seconds (2 * $i)\n'
+        f'$is64 = [Environment]::Is64BitOperatingSystem -and ($env:PROCESSOR_ARCHITECTURE -eq "AMD64" -or $env:PROCESSOR_ARCHITEW6432 -eq "AMD64")\n'
+        f'$exeOk = $false\n'
+        f'if ($is64) {{\n'
+        f'  for ($i = 1; $i -le 3; $i++) {{\n'
+        f'    try {{\n'
+        f'      Invoke-WebRequest -UseBasicParsing -Uri "{base}/dl/keevgo.exe" -OutFile $exe -TimeoutSec 30\n'
+        f'      if (Test-Path $exe) {{\n'
+        f'        $bytes = [System.IO.File]::ReadAllBytes($exe)\n'
+        f'        if ($bytes.Length -gt 5000000 -and $bytes[0] -eq 0x4D -and $bytes[1] -eq 0x5A) {{\n'
+        f'          & $exe --help *> $null\n'
+        f'          if ($LASTEXITCODE -eq 0) {{ $exeOk = $true; break }}\n'
+        f'        }}\n'
+        f'      }}\n'
+        f'    }} catch {{}}\n'
+        f'    Start-Sleep -Seconds (2 * $i)\n'
+        f'  }}\n'
         f'}}\n'
-        f'& $exe connect --username "{username}" --relay "{base}"\n'
+        f'if ($exeOk) {{\n'
+        f'  Write-Host "[OK] Verified keevgo.exe; launching with automatic WS/HTTP fallback..." -ForegroundColor Green\n'
+        f'  & $exe connect --username "{username}" --relay "{base}" --foreground\n'
+        f'  exit $LASTEXITCODE\n'
+        f'}}\n'
+        f'Write-Host "[FALLBACK] Executable blocked or incompatible; switching to Universal Python Bundle..." -ForegroundColor Yellow\n'
+        f'$pyCmd = $null\n'
+        f'foreach ($c in @("python", "python3", "py")) {{\n'
+        f'  $found = Get-Command $c -ErrorAction SilentlyContinue\n'
+        f'  if ($found) {{ $pyCmd = $c; break }}\n'
+        f'}}\n'
+        f'if (-not $pyCmd -and (Get-Command winget -ErrorAction SilentlyContinue)) {{\n'
+        f'  Write-Host "[SETUP] Installing Python 3.11 via winget..." -ForegroundColor Cyan\n'
+        f'  winget install -e --id Python.Python.3.11 --silent --accept-package-agreements --accept-source-agreements | Out-Null\n'
+        f'  $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")\n'
+        f'  foreach ($c in @("python", "python3", "py")) {{\n'
+        f'    if (Get-Command $c -ErrorAction SilentlyContinue) {{ $pyCmd = $c; break }}\n'
+        f'  }}\n'
+        f'}}\n'
+        f'if (-not $pyCmd) {{\n'
+        f'  Write-Host "[ERROR] Neither keevgo.exe nor Python 3 could run on this PC." -ForegroundColor Red\n'
+        f'  Write-Host "Install Python 3 from https://www.python.org/downloads/ and re-run this command." -ForegroundColor Yellow\n'
+        f'  exit 1\n'
+        f'}}\n'
+        f'$bundleZip = Join-Path $dir "keevgo_bundle.zip"\n'
+        f'$bundleDir = Join-Path $dir "py_bundle"\n'
+        f'Invoke-WebRequest -UseBasicParsing -Uri "{base}/dl/keevgo_bundle.zip" -OutFile $bundleZip -TimeoutSec 30\n'
+        f'if (Test-Path $bundleDir) {{ Remove-Item -Recurse -Force $bundleDir }}\n'
+        f'Expand-Archive -Path $bundleZip -DestinationPath $bundleDir -Force\n'
+        f'Set-Location $bundleDir\n'
+        f'$env:PYTHONPATH = $bundleDir\n'
+        f'if ($pyCmd -eq "py") {{\n'
+        f'  & py -3 -m pip install -q websockets psutil 2>$null\n'
+        f'  & py -3 -m vps.node_runner connect --username "{username}" --relay "{base}" --foreground\n'
+        f'}} else {{\n'
+        f'  & $pyCmd -m pip install -q websockets psutil 2>$null\n'
+        f'  & $pyCmd -m vps.node_runner connect --username "{username}" --relay "{base}" --foreground\n'
+        f'}}\n'
+    )
+
+
+@app.get("/cmd-connect/{username}", response_class=PlainTextResponse)
+def windows_cmd_connect_bootstrap(username: str, request: Request) -> str:
+    base = str(request.base_url).rstrip("/")
+    return (
+        "@echo off\r\n"
+        "taskkill /F /IM keevgo.exe >nul 2>&1\r\n"
+        f'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm \'{base}/ps-connect/{username}\' | iex"\r\n'
     )
 
 

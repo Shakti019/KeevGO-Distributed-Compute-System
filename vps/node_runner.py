@@ -166,8 +166,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
     try:
         import websockets  # type: ignore
     except ImportError:
-        print(f"{RED}Missing 'websockets' package. Run: pip install websockets{RESET}")
-        return
+        websockets = None  # type: ignore
 
     from bootstrap.runtime_worker import ParallelComputePipeline
     from worker.hardware_inspector import collect_hardware_snapshot, execute_hardware_control
@@ -481,6 +480,13 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
     reconnect_attempt = 0
     ws_fail_count = 0
     while True:
+        if websockets is None:
+            print(f"{GREEN}[FALLBACK]{RESET} 'websockets' not installed; using built-in HTTP polling transport...", flush=True)
+            status = await _run_http_poll_loop(ws_retry_seconds=3600.0)
+            if status == "rejected":
+                update_task.cancel()
+                return
+            continue
         try:
             async with websockets.connect(ws_url, ping_interval=30, ping_timeout=60) as ws:
                 reconnect_attempt = 0
