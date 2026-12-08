@@ -194,7 +194,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
 
     async def _periodic_update_loop() -> None:
         while True:
-            await asyncio.sleep(600)
+            await asyncio.sleep(60)
             await asyncio.to_thread(check_and_apply_update, relay_http_url, None, True)
 
     update_task = asyncio.create_task(_periodic_update_loop())
