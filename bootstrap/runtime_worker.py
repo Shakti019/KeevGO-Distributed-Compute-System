@@ -442,16 +442,43 @@ class ParallelComputePipeline(BaseComputePipeline):
             if "upstream_context" in args:
                 env["SHAC_UPSTREAM_CONTEXT"] = json.dumps(args["upstream_context"])
             try:
-                py_cmd = [sys.executable, "run-py", script_path] if getattr(sys, "frozen", False) else [sys.executable, script_path]
-                rc, stdout, stderr = self._run_tracked_subprocess(
-                    py_cmd,
-                    cwd=task_dir,
-                    env=env,
-                    timeout=int(args.get("timeout", 120)),
-                    task_id=task.task_id,
-                    cpu_cores=int(args.get("cpu_cores") or 0),
-                    ram_limit_gb=float(args.get("ram_limit_gb") or 0.0),
-                )
+                import shutil as _shutil
+                sys_py = _shutil.which("python") or _shutil.which("python3")
+                if not getattr(sys, "frozen", False):
+                    py_cmd = [sys.executable, script_path]
+                elif sys_py and "WindowsApps" not in sys_py:
+                    py_cmd = [sys_py, script_path]
+                else:
+                    py_cmd = None
+
+                if py_cmd is not None:
+                    rc, stdout, stderr = self._run_tracked_subprocess(
+                        py_cmd,
+                        cwd=task_dir,
+                        env=env,
+                        timeout=int(args.get("timeout", 120)),
+                        task_id=task.task_id,
+                        cpu_cores=int(args.get("cpu_cores") or 0),
+                        ram_limit_gb=float(args.get("ram_limit_gb") or 0.0),
+                    )
+                else:
+                    import contextlib, io, runpy
+                    out_buf, err_buf = io.StringIO(), io.StringIO()
+                    prev_cwd = os.getcwd()
+                    rc = 0
+                    try:
+                        os.chdir(task_dir)
+                        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                            runpy.run_path(script_path, run_name="__main__")
+                    except SystemExit as se:
+                        rc = int(se.code) if isinstance(se.code, int) else 0
+                    except Exception as run_exc:
+                        rc = 1
+                        err_buf.write(str(run_exc))
+                    finally:
+                        os.chdir(prev_cwd)
+                    stdout = out_buf.getvalue()
+                    stderr = err_buf.getvalue()
                 result = "python code executed OK" if rc == 0 else f"python exit code: {rc}"
                 if rc != 0:
                     return TaskResult(

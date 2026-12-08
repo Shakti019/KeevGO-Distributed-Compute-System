@@ -547,51 +547,127 @@ export function ComputeGridView({ theme, onToast }: ComputeGridViewProps) {
         />
       </div>
 
-      {/* Row 2: Real Memory Allocation Bar + Live Telemetry Chart */}
+      {/* Row 2: Real CPU Core Cell Grid + Real Memory Cell Grid */}
       <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {/* CPU Core Cell Grid */}
         <div
           className={`rounded-2xl border p-4 transition-colors duration-300 ${
             isDark ? "border-zinc-800 bg-zinc-900/75" : "border-zinc-200 bg-white shadow-sm"
           }`}
         >
-          <div className="mb-2 flex items-center justify-between text-xs">
+          <div className="mb-2.5 flex items-center justify-between text-xs">
             <span className="flex items-center gap-1.5 font-semibold">
-              <HardDrive className="h-3.5 w-3.5 text-cyan-500" />
-              Real Combined Memory Allocation ({grid.summary.total_ram_gb} GB Total)
+              <Cpu className="h-3.5 w-3.5 text-indigo-500" />
+              Combined CPU Core Grid ({grid.summary.allocated_cores} / {grid.summary.total_cores} Cores)
             </span>
             <span className="opacity-70 tabular-nums">
-              OS Used: {usedRamGb} GB · Grid Free: {grid.summary.free_ram_gb} GB
+              {grid.summary.locked_cores} Running · {grid.summary.free_cores} Free
             </span>
           </div>
-          <div className={`flex h-4 w-full overflow-hidden rounded-full ${isDark ? "bg-zinc-800" : "bg-zinc-100"}`}>
-            {grid.summary.total_ram_gb > 0 && (
-              <>
-                <div
-                  style={{ width: `${(grid.summary.locked_ram_gb / grid.summary.total_ram_gb) * 100}%` }}
-                  className="bg-indigo-500 transition-all duration-500"
-                  title={`Job Locked: ${grid.summary.locked_ram_gb} GB`}
-                />
-                <div
-                  style={{ width: `${(Math.min(usedRamGb, grid.summary.free_ram_gb) / grid.summary.total_ram_gb) * 100}%` }}
-                  className="bg-cyan-500 transition-all duration-500"
-                  title={`Live OS Used: ${usedRamGb} GB`}
-                />
-                <div
-                  style={{ width: `${(Math.max(0, grid.summary.free_ram_gb - usedRamGb) / grid.summary.total_ram_gb) * 100}%` }}
-                  className="bg-emerald-500/80 transition-all duration-500"
-                  title={`Free Grid Pool: ${grid.summary.free_ram_gb} GB`}
-                />
-              </>
-            )}
+          {activeNodes.length === 0 ? (
+            <div className="rounded-xl border border-dashed p-4 text-center text-xs opacity-50">No active CPU cores in Grid.</div>
+          ) : (
+            <div className="space-y-2">
+              {activeNodes.map((n) => (
+                <div key={n.node_id} className="flex flex-wrap items-center gap-1.5">
+                  <span className="w-28 truncate text-[11px] font-medium opacity-75">{n.name}</span>
+                  <div className="flex flex-wrap gap-1">
+                    {Array.from({ length: Math.min(32, n.total_cores) }).map((_, ci) => {
+                      const locked = ci < n.locked_cores;
+                      const alloc = ci < n.allocated_cores;
+                      return (
+                        <span
+                          key={ci}
+                          title={`${n.name} Core ${ci}: ${locked ? "Running/Locked" : alloc ? "Free" : "Unallocated"}`}
+                          className={`flex h-5 w-6 items-center justify-center rounded text-[9px] font-bold tabular-nums transition-all duration-300 ${
+                            locked
+                              ? "animate-pulse bg-indigo-600 text-white"
+                              : alloc
+                                ? isDark ? "bg-emerald-500/25 text-emerald-300 border border-emerald-500/40" : "bg-emerald-100 text-emerald-800 border border-emerald-300"
+                                : isDark ? "bg-zinc-800/80 text-zinc-500" : "bg-zinc-100 text-zinc-400"
+                          }`}
+                        >
+                          C{ci}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Real Memory Cell Grid */}
+        <div
+          className={`rounded-2xl border p-4 transition-colors duration-300 ${
+            isDark ? "border-zinc-800 bg-zinc-900/75" : "border-zinc-200 bg-white shadow-sm"
+          }`}
+        >
+          <div className="mb-2.5 flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1.5 font-semibold">
+              <HardDrive className="h-3.5 w-3.5 text-cyan-500" />
+              Real Memory Cell Grid ({grid.summary.total_ram_gb} GB Combined)
+            </span>
+            <span className="opacity-70 tabular-nums">
+              OS Used: {usedRamGb} GB · Free: {grid.summary.free_ram_gb} GB
+            </span>
           </div>
-          <div className="mt-2.5 flex flex-wrap gap-4 text-[11px] opacity-80 tabular-nums">
+          {activeNodes.length === 0 ? (
+            <div className="rounded-xl border border-dashed p-4 text-center text-xs opacity-50">No active memory cells in Grid.</div>
+          ) : (
+            <div className="space-y-2">
+              {activeNodes.map((n) => {
+                const totalCells = Math.max(1, Math.round(n.total_ram_gb));
+                const lockedCells = Math.round(n.locked_ram_gb);
+                const ramUsedGbNode = n.ram_used_gb ?? +((n.total_ram_gb * n.ram_used_pct) / 100).toFixed(1);
+                const usedCells = Math.round(ramUsedGbNode);
+                const allocCells = Math.round(n.allocated_ram_gb);
+                return (
+                  <div key={n.node_id} className="flex flex-wrap items-center gap-1.5">
+                    <span className="w-28 truncate text-[11px] font-medium opacity-75">
+                      {n.name} ({n.total_ram_gb}G)
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {Array.from({ length: Math.min(32, totalCells) }).map((_, mi) => {
+                        const isLocked = mi < lockedCells;
+                        const isUsed = !isLocked && mi < Math.min(allocCells, lockedCells + usedCells);
+                        const isAlloc = mi < allocCells;
+                        return (
+                          <span
+                            key={mi}
+                            title={`${n.name} 1GB Cell #${mi + 1}: ${isLocked ? "Job Locked" : isUsed ? "Live OS Used" : isAlloc ? "Allocated Free" : "Unallocated"}`}
+                            className={`flex h-5 w-6 items-center justify-center rounded text-[9px] font-bold tabular-nums transition-all duration-300 ${
+                              isLocked
+                                ? "animate-pulse bg-indigo-600 text-white"
+                                : isUsed
+                                  ? isDark ? "bg-cyan-500/35 text-cyan-200 border border-cyan-500/50" : "bg-cyan-100 text-cyan-900 border border-cyan-300"
+                                  : isAlloc
+                                    ? isDark ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35" : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                    : isDark ? "bg-zinc-800/80 text-zinc-500" : "bg-zinc-100 text-zinc-400"
+                            }`}
+                          >
+                            1G
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="mt-2.5 flex flex-wrap gap-3 text-[11px] opacity-80 tabular-nums">
             <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-indigo-500" />Job Locked: {grid.summary.locked_ram_gb} GB</span>
             <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-cyan-500" />OS Live Used: {usedRamGb} GB</span>
             <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-emerald-500" />Allocated Free: {grid.summary.free_ram_gb} GB</span>
             <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-zinc-400" />Unallocated: {unallocRamGb} GB</span>
           </div>
         </div>
+      </div>
 
+      {/* Row 3: Live Telemetry Timeline */}
+      <div className="mb-4">
         <TelemetryChart history={grid.telemetry_history || []} isDark={isDark} />
       </div>
 
