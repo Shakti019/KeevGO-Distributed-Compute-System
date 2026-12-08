@@ -95,6 +95,11 @@ class MasterRelayClient:
                     if v.get("node_id") == request_id:
                         req = self._pending_nodes.pop(k)
                         break
+            if not req and request_id in self._active_nodes:
+                act = self._active_nodes[request_id]
+                req = {"id": request_id, "node_id": request_id, "name": act.get("name", request_id), "capabilities": act.get("capabilities") or {}}
+            if not req and request_id.startswith("vps-"):
+                req = {"id": request_id, "node_id": request_id, "name": request_id, "capabilities": {}}
             if not req:
                 return False
             nid = str(req["node_id"])
@@ -199,8 +204,7 @@ class MasterRelayClient:
                             if mtype == "worker_join_request" and nid:
                                 req_id = str(msg.get("request_id") or f"req-{nid}")
                                 with self._lock:
-                                    if nid in self._active_nodes:
-                                        continue
+                                    self._active_nodes.pop(nid, None)
                                     self._pending_nodes[req_id] = {
                                         "id": req_id,
                                         "request_id": req_id,

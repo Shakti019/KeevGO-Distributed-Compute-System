@@ -369,7 +369,7 @@ class WebBridgeAdapter(QObject):
     def approve_node(self, request_id: str):
         if not self._require_feature("approve_node"):
             return
-        if self.global_relay.has_request(request_id):
+        if self.global_relay.has_request(request_id) or self.global_relay.has_node(request_id) or str(request_id).startswith("vps-"):
             self.global_relay.approve_node(request_id)
             return
         self.bridge.approve_node(request_id)
