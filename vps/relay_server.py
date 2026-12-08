@@ -27,6 +27,7 @@ _MASTERS: Dict[str, set[WebSocket]] = {}
 _WORKERS: Dict[str, Dict[str, WebSocket]] = {}
 _HTTP_WORKERS: Dict[str, Dict[str, float]] = {}
 _HTTP_OUTBOX: Dict[str, Dict[str, list]] = {}
+_HTTP_EVENTS: Dict[str, Dict[str, Any]] = {}
 def _resolve_state_file() -> Path:
     custom = os.getenv("KEEVGO_RELAY_STATE_DIR", "").strip()
     if custom:
@@ -201,6 +202,9 @@ async def _send_to_worker(channel_id: str, node_id: str, raw: str) -> bool:
         box = _HTTP_OUTBOX.setdefault(channel_id, {}).setdefault(node_id, [])
         if len(box) < 200:
             box.append(raw)
+        ev = _HTTP_EVENTS.get(channel_id, {}).get(node_id)
+        if ev is not None:
+            ev.set()
         return True
     return False
 
@@ -251,7 +255,7 @@ def _ensure_http_sweeper() -> None:
 
 
 @app.post("/api/worker/sync/{channel_id}/{node_id}")
-async def http_worker_sync(channel_id: str, node_id: str, request: Request) -> Dict[str, Any]:
+async def http_worker_sync(channel_id: str, node_id: str, request: Request, wait: float = 0.0) -> Dict[str, Any]:
     """HTTP fallback transport for networks/firewalls that block ws:// WebSockets."""
     _ensure_http_sweeper()
     ch_http = _HTTP_WORKERS.setdefault(channel_id, {})
@@ -369,6 +373,20 @@ async def http_worker_sync(channel_id: str, node_id: str, request: Request) -> D
                     await m_ws.send_text(hello_fwd)
                 except Exception:
                     pass
+
+    if wait > 0 and not incoming and not direct_replies and not outbox:
+        import asyncio
+        ev = _HTTP_EVENTS.setdefault(channel_id, {}).get(node_id)
+        if ev is None:
+            ev = asyncio.Event()
+            _HTTP_EVENTS[channel_id][node_id] = ev
+        ev.clear()
+        if not outbox:
+            try:
+                await asyncio.wait_for(ev.wait(), timeout=min(20.0, max(0.5, float(wait))))
+            except asyncio.TimeoutError:
+                pass
+        _HTTP_WORKERS.setdefault(channel_id, {})[node_id] = time.monotonic()
 
     drained = direct_replies + list(outbox)
     outbox.clear()

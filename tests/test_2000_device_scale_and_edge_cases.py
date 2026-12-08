@@ -112,7 +112,7 @@ class Test2000DeviceScaleAndEdgeCases(unittest.TestCase):
                 os.environ.pop("KEEVGO_RELAY_STATE_DIR", None)
 
         nr = (ROOT / "vps" / "node_runner.py").read_text(encoding="utf-8")
-        self.assertIn('"ONSTART", "ONLOGON"', nr)
+        self.assertIn('"ONLOGON"', nr)
         self.assertIn("[SUPERVISOR]", nr)
         self.assertIn("collect_hardware_snapshot", nr)
 

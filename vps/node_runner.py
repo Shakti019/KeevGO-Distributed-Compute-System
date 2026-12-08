@@ -438,6 +438,48 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
         last_activity = asyncio.get_running_loop().time()
         started_at = last_activity
 
+        import http.client
+        import threading
+        import urllib.parse
+
+        parsed_sync = urllib.parse.urlparse(sync_url)
+        conn_lock = threading.Lock()
+        conn_holder: list[Any] = [None]
+
+        def _http_sync_post(payload_obj: dict, wait_sec: float = 0.0) -> dict:
+            body_bytes = json.dumps(payload_obj).encode("utf-8")
+            path = f"{parsed_sync.path}?wait={wait_sec:g}" if wait_sec > 0 else parsed_sync.path
+            timeout_s = max(12.0, wait_sec + 8.0)
+            headers = {"Content-Type": "application/json", "Connection": "keep-alive"}
+            with conn_lock:
+                for attempt in range(2):
+                    conn = conn_holder[0]
+                    if conn is None or getattr(conn, "timeout", None) != timeout_s:
+                        if conn is not None:
+                            try:
+                                conn.close()
+                            except Exception:
+                                pass
+                        cls = http.client.HTTPSConnection if parsed_sync.scheme == "https" else http.client.HTTPConnection
+                        conn = cls(parsed_sync.netloc, timeout=timeout_s)
+                        conn_holder[0] = conn
+                    try:
+                        conn.request("POST", path, body=body_bytes, headers=headers)
+                        resp_obj = conn.getresponse()
+                        raw_body = resp_obj.read().decode("utf-8")
+                        if resp_obj.status >= 400:
+                            raise RuntimeError(f"HTTP {resp_obj.status}")
+                        return json.loads(raw_body) if raw_body else {}
+                    except Exception:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                        conn_holder[0] = None
+                        if attempt == 1:
+                            raise
+            return {}
+
         async def _http_enqueue(obj: dict) -> None:
             nonlocal last_activity
             outbox.append(obj)
@@ -445,7 +487,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
 
         async def _http_direct_send(obj: dict) -> None:
             try:
-                await asyncio.to_thread(_fetch_json, sync_url, "POST", {"messages": [obj]})
+                await asyncio.to_thread(_http_sync_post, {"messages": [obj]}, 0.0)
             except Exception:
                 outbox.append(obj)
 
@@ -463,8 +505,10 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                     break
                 batch.append(outbox.pop(0))
                 batch_bytes += sz
+            now_t = asyncio.get_running_loop().time()
+            use_wait = 0.0 if (batch or (now_t - last_activity) < 3.0) else 12.0
             try:
-                resp = await asyncio.to_thread(_fetch_json, sync_url, "POST", {"messages": batch})
+                resp = await asyncio.to_thread(_http_sync_post, {"messages": batch}, use_wait)
             except Exception:
                 keep = [m for m in batch if m.get("action") != "screen.frame"]
                 if keep:
@@ -494,7 +538,7 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
             now_t = asyncio.get_running_loop().time()
             if (now_t - started_at) >= ws_retry_seconds and not outbox:
                 return "retry_ws"
-            poll_delay = 0.05 if outbox else (0.25 if (now_t - last_activity) < 5.0 else 0.8)
+            poll_delay = 0.05 if (outbox or inbound) else (0.15 if (now_t - last_activity) < 3.0 else 0.05)
             await asyncio.sleep(poll_delay)
 
     reconnect_attempt = 0
@@ -766,20 +810,16 @@ def _spawn_background_daemon(permanent: bool = True) -> int:
                     winreg.SetValueEx(rk, "KeevGODaemon", 0, winreg.REG_SZ, direct_cmd)
             except Exception:
                 pass
-            for sched in ("ONSTART", "ONLOGON"):
-                try:
-                    r = subprocess.run(
-                        ["schtasks", "/Create", "/F", "/TN", "KeevGODaemon", "/SC", sched, "/TR", direct_cmd]
-                        + (["/RU", "SYSTEM", "/RL", "HIGHEST"] if sched == "ONSTART" else []),
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        creationflags=CREATE_NO_WINDOW,
-                        timeout=5,
-                    )
-                    if r.returncode == 0:
-                        break
-                except Exception:
-                    pass
+            try:
+                subprocess.run(
+                    ["schtasks", "/Create", "/F", "/TN", "KeevGODaemon", "/SC", "ONLOGON", "/TR", direct_cmd],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=CREATE_NO_WINDOW,
+                    timeout=5,
+                )
+            except Exception:
+                pass
 
         # 2. Fallback: Detached + Breakaway from CMD Job Object
         DETACHED_PROCESS = 0x00000008
