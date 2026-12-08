@@ -1,194 +1,134 @@
 <div align="center">
   <img src="assets/icon.png" alt="KeevGO Logo" width="92" />
-  <h1>KeevGO — Distributed Compute, AI Browser &amp; Multi-Tree Swarm System</h1>
+  <h1>KeevGO — Distributed Compute, Global VPS Relay &amp; Bare-Metal Hardware Mesh</h1>
   <p>
-    <b>Zero-Install 1-Line Worker Bootstrap • Master-Consented Full OS &amp; HD Remote Control • 3-Tier Hybrid AI Browser • Prompt-Driven Multi-Tree Qwen 2.5 Coder Orchestration</b>
+    <b>Zero-Dependency 1-Line <code>keevgo.exe</code> Setup • Database-Backed Global VPS Relay • 2,000-Device Scale Control Plane • 3-Tier Hybrid AI Browser • Multi-Tree Qwen 2.5 Coder • Bare-Metal UEFI Firmware</b>
   </p>
   <p>
-    <code>Python 3.10–3.14</code> • <code>PyQt6 Pitch-Black Control Plane</code> • <code>Qwen 2.5 Coder 1.5B (GGUF)</code> • <code>SHA-256 Chunked App Transfer</code> • <code>4-Pool DAG Execution</code>
+    <code>Python 3.11+</code> • <code>PyQt6 + React WebUI</code> • <code>FastAPI WebSockets + PostgreSQL</code> • <code>Qwen 2.5 Coder 1.5B (GGUF)</code> • <code>no_std Rust UEFI (BOOTX64.EFI)</code>
   </p>
 </div>
 
----
-
-## 1. Vision & Core Philosophy
-
-**KeevGO** turns any collection of Windows/Linux laptops, desktops, and edge machines into a **unified, Master-consented distributed compute & automation mesh**—without requiring workers to clone a repository, install dependencies, or keep fragile terminal windows open.
-
-1. **Zero-Friction Onboarding**: Paste a single compressed `python -c "..."` invite (`< 8,191` chars, safe for Windows CMD/PowerShell). Once approved by the Master Gatekeeper, the worker detaches from the terminal, transfers its own control UI, and persists across the session.
-2. **Application Transfer Over Raw Shell Hacks**: Instead of relying on brittle one-off commands, KeevGO **chunks, SHA-256 verifies, transfers, and launches full standalone desktop applications** (`worker/device_agent_tab.py`, `worker/ai_browser.py`) directly onto connected devices.
-3. **Hybrid Browser + Deep OS Execution**: Automation does not stop at the browser DOM or at the shell—KeevGO unifies **web navigation, search, DOM extraction, download, and multipart upload** with **isolated Python/shell execution, OS telemetry, process/window inspection, and HD screen/input control**.
-4. **Authorized, Context-Aware Multi-Tree AI**: Local **Qwen 2.5 Coder 1.5B** operates under KeevGO's explicit **Authorized Execution Policy** (never refusing Gatekeeper-approved OS/browser tasks), receives live per-device telemetry + success/failure history, sizes code budgets dynamically, executes parallel per-device sub-trees, and repairs failing files directly from real runtime `stderr` tracebacks.
+> **Project Documentation:** See [REPORT.md](./REPORT.md) for the full engineering/research report and [PPT.md](./PPT.md) for the complete slide-by-slide presentation deck.
 
 ---
 
-## 2. Engineering Problems Solved
+## 1. Six Core Objectives
 
-| Challenge | KeevGO Solution |
-| :--- | :--- |
-| **Closing worker terminal kills connection** | `bootstrap_generator.py` spawns a detached worker process + auto-deploys `worker/device_agent_tab.py` so control & monitoring move directly onto the standalone desktop tab. |
-| **Screen mirror / remote control drops on reconnection** | `network/server.py` enforces a thread-safe session lock, evicts stale duplicate `node_id` sessions cleanly, and uses `heartbeat_interval=10s` / `heartbeat_timeout=35s`. |
-| **Windows CMD 8,191-char command limit** | `BootstrapGenerator` compresses the self-contained worker runtime with `LZMA + Base64`, keeping generated invite commands strictly under `8,191` characters. |
-| **Missing `psutil` / `Playwright` / `PyQt6` on worker PCs** | Multi-tier fallbacks everywhere: `OSController` falls back to `ctypes`/`wmic`/`tasklist`/`/proc`; `HybridBrowserEngine` falls back `Playwright → Chrome/Edge CDP → Stdlib urllib/HTMLParser`; worker UIs use stdlib `Tkinter`. |
-| **PyQt6 vs `llama-cpp-python` ABI/environment split** | `models/runner.py` includes `_SubprocessLlamaBridge`, transparently bridging `.venv` (PyQt6 GUI) to `anaconda3` (`llama-cpp-python 0.3.36`) with a warm persistent GGUF process. |
-| **Generic LLM "OS security risk" refusals** | `models/context_memory.py` enforces `AUTHORIZED_EXECUTION_POLICY` + `is_refusal_response()` guards, shifting security to runtime sandbox boundaries (`.shac_workspaces/<task_id>/`, path-traversal checks, HTTP/HTTPS URL validation, SHA-256 verification). |
-| **Deployed app launch race & CLI mismatch** | `bridge.py` transfers dependencies *before* entrypoints (`ai_browser.py` last), and `ai_browser.py` parses both `[endpoint, control_state_file]` positional args and `--endpoint`/`--headless` flags. |
+1. **Zero-Friction, Consent-First Global Onboarding & Boot Persistence:** Onboard any Windows/Linux device with a single zero-dependency command (`keevgo.exe` / `curl`), explicit user consent, Windows Task Scheduler (`ONSTART`/`ONLOGON`) + Registry persistence, and an outer `[SUPERVISOR]` crash-recovery loop.
+2. **Database-Backed Global VPS Relay Across NATs:** Connect Master and Workers over `vps/relay_server.py` (`187.55.162.65`) with PostgreSQL approval persistence (`public.relay_approved_nodes`) and automatic pending-request replay when Master opens later.
+3. **2,000-Device Scale & Non-Blocking Control Plane:** Prevent GUI freezes and socket floods using 250ms `QTimer` state coalescing (`gui_pyqt/web_bridge.py`), targeted `tunnel_batch` `node_id` routing, randomized reconnect jitter (`2s–30s`), and persistent mounted React tabs (`gui_pyqt/web_ui/src/App.tsx`).
+4. **Strict Admin Control & Single-Instance Worker Execution:** Keep worker companion UIs (`device_agent_tab.py`, `ai_browser.py`) OFF by default (`auto_deploy_tab = False`), expose explicit Admin ON/OFF (`app.launch` / `app.stop`) controls, and block duplicate windows via Windows Named Mutexes (`CreateMutexW`) + a 5-second launch cooldown.
+5. **Distributed Compute Grid & Multi-Tree AI Orchestration:** Aggregate CPU, RAM, and GPU pools (`compute_grid/grid_manager.py`) with atomic locks and mid-job failover, paired with `Qwen 2.5 Coder 1.5B`, Kahn's `DAGScheduler`, 3-tier browser fallbacks (`Playwright → CDP → Stdlib`), and live `stderr` traceback repair.
+6. **Hardware-Agnostic Bare-Metal UEFI Firmware (`firmware/`):** Provide a standalone `#![no_std]` Rust `BOOTX64.EFI` covering 9 hardware domains (CPU MSRs, Silicon IDT/APIC/HPET, IOMMU, NVMe DMA + A/B OTA, brand-aware SMBus/EC sensors, GPU/Wi-Fi/xHCI/HDA, TPM 2.0 CRB + pure `Ed25519`, SMBIOS/RTC/Watchdog, `MpServices` multi-core compute, GOP frame hashing, and `smoltcp` TCP).
 
 ---
 
-## 3. Deep System Architecture
+## 2. Core System Architecture
 
 ```mermaid
 flowchart TB
-    subgraph MASTER["Master Control Plane (PyQt6 Pitch-Black GUI / CLI)"]
-        GUI["gui_pyqt/views/*<br/>Dashboard • Swarm AI Chat • Multi-Screen Wall • Logs"]
-        BRIDGE["gui_pyqt/bridge.py<br/>SwarmBridge (State, Task Dispatch, App Deploy)"]
-        NET["network/server.py<br/>TCP + TLS Relay • Gatekeeper • Heartbeat • Session Lock"]
-        AI["models/<br/>Qwen 2.5 Coder 1.5B • MultiTreeExecutor • DAGScheduler • ContextMemory"]
-        GUI <--> BRIDGE <--> NET
-        GUI <--> AI
-        AI --> BRIDGE
+    subgraph MASTER["Master Control Plane (gui_pyqt/ + compute_grid/ + models/)"]
+        UI["React WebUI (App.tsx: Persistent Mounted Tabs)<br/>Fleet • Compute Grid • Agent Studio • Screen Wall • Models"]
+        ADAPTER["WebBridgeAdapter (web_bridge.py)<br/>250ms QTimer Coalescing • Feature Gates • SwarmBridge"]
+        GRID["ComputeGridManager (grid_manager.py)<br/>CPU/RAM/GPU Shard Scheduler • Atomic Locks • Failover"]
+        AI["Local AI Brain (models/)<br/>Qwen 2.5 Coder 1.5B • Kahn DAGScheduler • MultiTreeExecutor"]
+        UI <--> ADAPTER
+        ADAPTER <--> GRID
+        ADAPTER <--> AI
     end
 
-    subgraph WORKER["Connected Worker Device (Zero-Install Bootstrap)"]
-        BOOT["bootstrap/bootstrap_generator.py & runtime_worker.py<br/>4 Execution Pools: cpu_pool | gpu_pool | io_pool | media_pool"]
-        HYB["worker/hybrid_executor.py<br/>Sandbox .shac_workspaces/<task_id>/ • file.write/read/list/chunk • python/shell/os"]
-        BROW["worker/ai_browser_engine.py<br/>Tier 1: Playwright → Tier 2: Chrome/Edge CDP → Tier 3: Stdlib HTTP/DOM"]
-        TAB["worker/device_agent_tab.py<br/>#000000 Borderless UI • Heartbeat Wave • Live Stage & Log Tail"]
-        APP["worker/ai_browser.py<br/>Transferable Hybrid AI Browser + OS Executor Window"]
-        BOOT --> HYB --> BROW
-        BOOT -->|app.deploy_chunk + app.launch| TAB
-        BOOT -->|app.deploy_chunk + app.launch| APP
-        APP --> HYB
+    subgraph RELAY["Global VPS Relay & Persistence (vps/ + database/)"]
+        VPS["FastAPI WebSocket Relay (vps/relay_server.py)<br/>/ws/master & /ws/worker • Targeted tunnel_batch Routing<br/>Pending Replay Queue • /dl/keevgo.exe"]
+        DB["PostgreSQL / Supabase (database/supabase_client.py)<br/>public.relay_approved_nodes • Join Tokens • Devices"]
+        VPS <--> DB
     end
 
-    NET <== "Newline-Delimited Encrypted/Authenticated TCP" ==> BOOT
+    subgraph WORKER["Worker Devices (vps/node_runner.py + bootstrap/ + worker/)"]
+        EXE["keevgo.exe Daemon<br/>Task Scheduler ONSTART/ONLOGON • [SUPERVISOR] Loop<br/>2s-30s Reconnect Jitter • SHA-256 /dl/version.json Updater"]
+        POOLS["4-Pool Sandbox (bootstrap/pipeline_base.py)<br/>cpu_pool | gpu_pool | io_pool | media_pool"]
+        APPS["Single-Instance Apps (app_deployer.py + instance_lock.py)<br/>Named Mutex + 5s Cooldown • app.stop<br/>device_agent_tab.py • ai_browser.py • hybrid_executor.py"]
+        EXE --> POOLS --> APPS
+    end
+
+    subgraph FW["Bare-Metal Track (firmware/BOOTX64.EFI)"]
+        UEFI["no_std Rust UEFI<br/>9 HW Domains • MpServices • GOP FrameHash • Ed25519 • smoltcp"]
+    end
+
+    ADAPTER <== "WSS / WS (tunnel_batch)" ==> VPS
+    VPS <== "WSS / WS (2s-30s Jitter)" ==> EXE
 ```
 
 ---
 
-## 4. Layer-by-Layer Architecture Breakdown
-
-### A. Control Plane, Security & Networking (`network/`, `security/`, `gui_pyqt/`)
-- **Gatekeeper & Master Token**: Owner control-plane authentication via `.shac-master-token` (SHA-256 digest), paired with **1-time Master Gatekeeper approval** for every joining device.
-- **Session Lifecycle (`network/server.py`)**: Thread-safe `get_state_snapshot()`, duplicate `node_id` eviction on reconnect, and resilient `10s` heartbeat intervals (`35s` timeout) prevent phantom disconnects during heavy screen-mirroring or remote-input bursts.
-- **Master Dashboard (`gui_pyqt/views/dashboard_view.py`)**: Live **Connected Swarm Fleet** table with one-click per-device controls:
-  - **CLI**: Dedicated interactive terminal dialog (`node_terminal_dialog.py`).
-  - **Mirror**: HD JPEG screen mirroring + remote mouse/keyboard control.
-  - **Tab**: Pushes and launches `worker/device_agent_tab.py`.
-  - **Web**: Pushes and launches `worker/ai_browser.py` + engine + executor bundle.
-
-### B. Zero-Install Bootstrap & 4-Pool Runtime (`bootstrap/`)
-- **`bootstrap/bootstrap_generator.py`**: Generates self-contained `LZMA + Base64` worker invite strings strictly `< 8,191` chars.
-- **`bootstrap/pipeline_base.py`**: Routes tasks into 4 dedicated execution pools (`cpu_pool`, `gpu_pool`, `io_pool`, `media_pool`) with isolated `.shac_workspaces/<task_id>/` directories.
-- **`bootstrap/screen_mirror.py` & `bootstrap/remote_control.py`**: HD JPEG frame chunking (`screen.frame` / `screen.mirror`) and coordinate-mapped mouse/keyboard events (`input.mouse`, `input.key`) governed by `control_state.json`.
-- **`bootstrap/runtime_worker.py`**: Handles `app.deploy_chunk`, `app.launch`, `os.*`, `python.exec`, `shell.exec`, `screen.*`, and `input.*`.
-
-### C. Transferable Worker Apps & Hybrid Executor (`worker/`)
-All worker-side runtime modules and transferable UIs live cleanly inside `worker/`:
-- **`worker/device_agent_tab.py`**:
-  - Seamless **Pure Pitch Black (`#000000`)** borderless Tkinter window with KeevGO branding (`assets/icon.ico`, `assets/icon.png`).
-  - Animated real-time **heartbeat wave** (oscillates while connected, freezes and auto-closes tab on disconnect).
-  - Live CPU/RAM graph, top processes, and real-time stage/log polling (`worker_status.json` showing `● SYNCED | <stage>:<status>` + `agent_events.log` tailing).
-- **`worker/ai_browser_engine.py`**:
-  - **Tier 1 (`Playwright`)**: Full Chromium SPA/JS rendering, DOM interaction, downloads, and uploads.
-  - **Tier 2 (`Chrome/Edge CDP`)**: Local browser binary & remote-debugging detection.
-  - **Tier 3 (`Stdlib HTTP + CookieJar + HTMLParser`)**: Zero-dependency fallback (`_DOMExtractor` with `close()` flushing unclosed tags on malformed HTML, `validate_http_url()` blocking `file://`/`javascript:`, multipart `upload_file()`, atomic `.part` `download_file()`).
-- **`worker/hybrid_executor.py`**:
-  - Standalone-safe (works both inside the repo and inside deployed `.shac_apps/ai_browser/`).
-  - Unified dispatch for `browser.*`, `file.write`, `file.read`, `file.list`, `file.push_chunk`, `file.pull_chunk` (SHA-256 verified + `_safe_workspace_path` path-traversal guard), `os.telemetry`, `os.processes`, `os.windows`, `os.launch`, `python.exec` (supports both inline `code` and workspace `file_path`), and `shell.exec` with full `traceback` code traces.
-- **`worker/ai_browser.py`**:
-  - Pitch-Black `#000000` transferable desktop browser & OS executor with **Manual Mode** and **AI Mode** (`_default_agent_runner` / `HybridBrowserOSAgent`), URL/Search/AI omnibar, `Browser & DOM` / `OS & Code Executor` / `Transfers & Logs` tabs, plus **Minimize** and **Close** controls.
-
-### D. Autonomous AI Orchestrator, Memory & Multi-Tree Engine (`models/`)
-- **`models/context_memory.py`**:
-  - `AUTHORIZED_EXECUTION_POLICY` & `is_refusal_response()`.
-  - `ExecutionMemoryStore` & `DeviceContextSnapshot`: Live CPU/RAM/disk, tools, and per-node **success & failure history**.
-  - `CodeBudgetEstimator`: Allocates `micro`, `module`, or `multi_file_project` token & file budgets before code generation.
-- **`models/multi_tree_executor.py`**:
-  - **`execute_prompt_multitree()`**: Decomposes user prompts into per-device roles, dynamic `files`, and `verify_steps` (`architect` → `build_files` → `execute_and_verify` → `verify_branch`).
-  - **Live Error-Trace Repair (`_repair_branch_with_llm`)**: Captures real runtime `stderr` tracebacks and workspace files, prompts **Qwen 2.5 Coder 1.5B** to patch only the broken file(s) via `file.write`, and re-runs verification without halting healthy branches.
-- **`models/dag_scheduler.py` & `models/agent_orchestrator.py`**: Kahn's cycle-free topological sort, per-device CPU/GPU slot leases, `resource_key` mutexes, and `SHAC_UPSTREAM_CONTEXT` chaining.
-- **`models/runner.py`**: Loads local GGUF models (`models/weights/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf`) directly via `llama-cpp-python`, or automatically bridges to `anaconda3` via `_SubprocessLlamaBridge` when `.venv` lacks `llama_cpp`.
-- **`models/fine_tune_qwen.py`**: Generates LoRA/QLoRA training datasets including multi-node DAG, Hybrid Browser+OS, and policy-compliant execution examples.
-
----
-
-## 5. Repository Structure
+## 3. Repository Structure
 
 ```text
 KeevGO-Distributed-Compute-System/
-├── Run_KeevGO.bat                 # Primary Windows one-click launcher
-├── Open_SHAC_GUI.cmd              # Environment selector (.venv / anaconda3 / Python) -> gui_pyqt/app.py
-├── assets/                        # KeevGO logos (icon.ico, icon.png)
-├── bootstrap/                     # Zero-install worker invite generator & 4-pool runtime
-│   ├── bootstrap_generator.py     # <8,191 char LZMA+Base64 command generator
-│   ├── pipeline_base.py           # cpu_pool, gpu_pool, io_pool, media_pool
-│   ├── remote_control.py          # Remote mouse/keyboard input controller
-│   ├── runtime_worker.py          # Worker execution loop & app launcher
-│   └── screen_mirror.py           # HD JPEG chunked screen capture
-├── cli/                           # Terminal CLI (python -m cli.shac)
-├── gui_pyqt/                      # PyQt6 Pitch-Black Master Control Plane
-│   ├── app.py                     # Main GUI entrypoint
-│   ├── bridge.py                  # SwarmBridge (tasks, deploy_device_tab, deploy_ai_browser)
-│   └── views/                     # Dashboard, Swarm AI Chat, Multi-Screen Wall, Logs
-├── models/                        # Local AI Brain & Multi-Tree Orchestration
-│   ├── agent_orchestrator.py      # AutonomousSwarmOrchestrator (DAG + Qwen 2.5 Coder)
-│   ├── context_memory.py          # Authorized Policy, ExecutionMemoryStore, CodeBudgetEstimator
-│   ├── dag_scheduler.py           # Deadlock-free Kahn DAGScheduler + NodeCapability
-│   ├── fine_tune_qwen.py          # Qwen 2.5 Coder dataset generator & LoRA hooks
-│   ├── hybrid_agent.py            # HybridBrowserOSAgent (Browser + OS + self-healing)
-│   ├── multi_tree_executor.py     # Parallel multi-device sub-trees & traceback repair
-│   ├── runner.py                  # GGUF loader + _SubprocessLlamaBridge
-│   └── weights/                   # Local GGUF weights (qwen2.5-coder-1.5b-instruct-q4_k_m.gguf)
-├── network/                       # TCP/TLS relay server, Gatekeeper & session management
-├── security/                      # Master SHA-256 tokens & crypto helpers
-├── worker/                        # Dedicated worker modules & transferable desktop apps
-│   ├── ai_browser.py              # Transferable Pitch-Black Hybrid AI Browser & OS UI
-│   ├── ai_browser_engine.py       # 3-Tier Browser Engine (Playwright -> CDP -> Stdlib)
-│   ├── app_deployer.py            # SHA-256 chunked app bundler & receiver
-│   ├── device_agent_tab.py        # Pitch-Black Worker Control Tab + Heartbeat Wave
-│   ├── hybrid_executor.py         # Unified Browser + OS + File + Code executor
-│   └── os_controller.py           # Cross-platform OS telemetry, processes & windows
-└── tests/                         # Automated scenario, fallback & simulation test suites
+├── Run_KeevGO.bat                  # Windows one-click Master Studio launcher
+├── Open_SHAC_GUI.cmd               # .venv bootstrap & dependency verifier
+├── REPORT.md                       # Full academic & engineering project report
+├── PPT.md                          # Complete slide-by-slide presentation deck
+├── .github/workflows/
+│   └── build-keevgo.yml            # CI: builds keevgo.exe + deploys vps/ & database/
+├── gui_pyqt/
+│   ├── app.py                      # PyQt6 + QWebEngineView main window
+│   ├── bridge.py                   # SwarmBridge (LAN TCP + app.stop + auto_deploy_tab=False)
+│   ├── web_bridge.py               # WebBridgeAdapter (250ms coalescing + MasterRelayClient)
+│   ├── web_ui/src/App.tsx          # React UI with persistent mounted workspace tabs
+│   └── web_dist/                   # Built production Web UI assets
+├── vps/
+│   ├── relay_server.py             # FastAPI Global Relay + targeted tunnel_batch routing
+│   ├── master_relay_client.py      # Desktop Master WebSocket relay client
+│   ├── node_runner.py              # keevgo.exe CLI/daemon + Task Scheduler + [SUPERVISOR]
+│   ├── instance_lock.py            # Windows Named Mutex + PID locks + stop_role
+│   ├── self_updater.py             # SHA-256 /dl/version.json binary auto-updater
+│   └── tunnel_codec.py             # Micro-batched compressed WebSocket framing
+├── database/
+│   ├── supabase_client.py          # PostgreSQL gateway + public.relay_approved_nodes
+│   ├── google_auth.py              # Google OAuth PKCE desktop flow
+│   └── user_control.py             # Feature flags & usage controls
+├── compute_grid/
+│   ├── grid_manager.py             # 2000-node pool, weighted sharding & mid-job failover
+│   └── task_vcs.py                 # Task/shard version tracking
+├── bootstrap/                      # Zero-install invites, 4-pool runtime, mirror & input
+├── worker/                         # HybridExecutor, 3-tier AI Browser, OS & HW Inspector, AppDeployer
+├── models/                         # Qwen 2.5 Coder 1.5B, DAGScheduler, MultiTreeExecutor
+├── network/                        # LAN TCP/TLS server, Gatekeeper, session lock
+├── security/                       # Master token SHA-256 auth
+├── firmware/                       # Standalone no_std Rust x86_64 UEFI firmware (BOOTX64.EFI)
+└── tests/                          # Automated scale, stability, UI, and simulation test suites
 ```
 
 ---
 
-## 6. Quick Start
+## 4. Quick Start
 
-### Launch Master Control Plane (GUI)
-Double-click **`Run_KeevGO.bat`** or run from PowerShell:
+### Master Control Plane
 ```powershell
 .\Run_KeevGO.bat
 ```
-1. Click **Generate New Invite** and **Copy Worker Invite to Clipboard**.
-2. Paste and run the invite command on any target PC (or another local terminal).
-3. Approve the device in **Gatekeeper Access Approvals**.
-4. In **Connected Swarm Fleet**, click **CLI**, **Mirror**, **Tab**, or **Web**, or open **Swarm AI Chat** to run prompts across selected nodes using **Qwen 2.5 Coder 1.5B**.
 
-### Launch via CLI
+### Pair Any Windows Device (Zero Dependencies)
+```cmd
+curl -sL http://187.55.162.65/dl/keevgo.exe -o %TEMP%\keevgo.exe && %TEMP%\keevgo.exe connect --username kshaktisingh111 --relay http://187.55.162.65
+```
+Or in PowerShell:
 ```powershell
-python -m cli.shac s start --lan 8765 192.168.0.102
-python -m cli.shac c create 192.168.0.102:8765
+irm http://187.55.162.65/ps-connect/kshaktisingh111 | iex
 ```
 
 ---
 
-## 7. Verification & Test Suites
-
-Run the automated test suites to verify browser fallbacks, OS telemetry, worker UIs, app deployment, multi-tree orchestration, and live Qwen 2.5 Coder 1.5B inference:
+## 5. Verification & Test Suites
 
 ```powershell
-# 1. Compile check across all packages
-C:\Users\sonuk\anaconda3\python.exe -m compileall -q worker bootstrap network gui_pyqt models tests
+# 1. Full Python package compile check
+.\.venv\Scripts\python.exe -m compileall -q database vps network security compute_grid bootstrap worker gui_pyqt models cli tests
 
-# 2. 10-Scenario Hybrid AI Browser + Deep OS & Anomaly Fallback Suite (10 tests)
-C:\Users\sonuk\anaconda3\python.exe tests/test_hybrid_browser_os_10_scenarios.py
+# 2. 2000-Device Scale, Approval Persistence, Reconnect Jitter & Duplicate-Prevention Suite (7 tests)
+.\.venv\Scripts\python.exe tests/test_2000_device_scale_and_edge_cases.py
 
-# 3. 4-Device Parallel Multi-Tree, File Handles, Traces & Live Qwen Repair Suite (7 tests)
-C:\Users\sonuk\anaconda3\python.exe tests/test_multitree_4device_simulation.py
-
-# 4. OS Fallbacks & Pitch-Black Worker Tab UI Suite (4 tests)
-C:\Users\sonuk\anaconda3\python.exe tests/test_os_fallbacks_and_tab_ui.py
+# 3. Web UI TypeScript & Vite production build
+cd gui_pyqt\web_ui; npx tsc --noEmit; npm run build
 ```
