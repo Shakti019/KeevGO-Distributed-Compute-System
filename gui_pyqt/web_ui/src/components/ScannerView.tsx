@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
+  ArrowLeft,
   Check,
   Monitor,
   Power,
   Radar,
   RefreshCw,
   Search,
-  ShieldAlert,
+  Shield,
   Terminal,
   Wifi,
   Zap,
@@ -22,6 +23,7 @@ interface Props {
   onApproveNode: (id: string) => void;
   onOpenTerminal: (id: string, addr: string) => void;
   onOpenScreen: (id: string, addr: string) => void;
+  onBackToFleet: () => void;
   onToast: (level: "info" | "success" | "error", msg: string) => void;
 }
 
@@ -32,10 +34,11 @@ export function ScannerView({
   onApproveNode,
   onOpenTerminal,
   onOpenScreen,
+  onBackToFleet,
   onToast,
 }: Props) {
   const isDark = theme === "dark";
-  const [scanning, setScanning] = useState(false);
+  const [scanning, setScanning] = useState(true);
   const [filter, setFilter] = useState<"all" | "online" | "orange" | "offline">("all");
   const [query, setQuery] = useState("");
   const [hovered, setHovered] = useState<ScannerDevice | null>(null);
@@ -46,10 +49,15 @@ export function ScannerView({
       setScannerState(st);
       setScanning(false);
     });
-    return off;
+    // Auto-trigger initial scan when opening Scanner inside Fleet
+    keevgoBridge.triggerScannerScan();
+    const timer = setTimeout(() => setScanning(false), 2800);
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
   }, []);
 
-  // Merge live LAN/relay nodes if VPS scanner hasn't responded yet
   const devices: ScannerDevice[] = useMemo(() => {
     if (scannerState && scannerState.devices.length > 0) {
       return scannerState.devices;
@@ -117,13 +125,17 @@ export function ScannerView({
     });
   }, [devices, filter, query]);
 
-  // Cap plotted spider-web dots at 160 for crisp 60fps rendering even at 2000 devices
   const radarDots = useMemo(() => {
     return filtered.slice(0, 160).map((d, idx) => {
-      const ringPct = d.dot === "green" ? 0.28 + ((idx % 3) * 0.08) : d.dot === "orange" ? 0.56 + ((idx % 2) * 0.08) : 0.84;
+      const ringPct =
+        d.dot === "green"
+          ? 0.28 + (idx % 3) * 0.08
+          : d.dot === "orange"
+          ? 0.56 + (idx % 2) * 0.09
+          : 0.84;
       const angle = ((idx * 137.508) % 360) * (Math.PI / 180);
-      const x = 50 + Math.cos(angle) * ringPct * 46;
-      const y = 50 + Math.sin(angle) * ringPct * 46;
+      const x = 50 + Math.cos(angle) * ringPct * 45;
+      const y = 50 + Math.sin(angle) * ringPct * 45;
       return { d, x, y };
     });
   }, [filtered]);
@@ -131,87 +143,126 @@ export function ScannerView({
   const handleStartScan = () => {
     setScanning(true);
     keevgoBridge.triggerScannerScan();
-    onToast("info", "Broadcasting Fleet Scanner wake & status signal...");
-    setTimeout(() => setScanning(false), 3200);
+    onToast("info", "Broadcasting Fleet Scanner wake & presence signal...");
+    setTimeout(() => setScanning(false), 3000);
   };
 
-  const cardCls = isDark
-    ? "border-zinc-800 bg-zinc-900/70 text-zinc-100"
-    : "border-zinc-200 bg-white text-zinc-900";
   const mutedCls = isDark ? "text-zinc-400" : "text-zinc-500";
+  const ringStroke = isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)";
+  const spokeStroke = isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.05)";
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-y-auto p-5">
-      {/* Top Bar */}
-      <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${cardCls}`}>
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -10 }}
+      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+      className="flex h-full flex-col gap-3 overflow-hidden px-6 py-4"
+    >
+      {/* Borderless Header Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${isDark ? "bg-emerald-500/15 text-emerald-400" : "bg-emerald-50 text-emerald-600"}`}>
-            <Radar className={`h-5 w-5 ${scanning ? "animate-spin" : ""}`} />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold tracking-tight">Global Fleet Spider-Web Scanner</h2>
-            <p className={`text-xs ${mutedCls}`}>
-              Live presence, lock-screen detection, Wake-on-LAN signaling &amp; 1-click rejoin ({counts.total} devices)
-            </p>
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={onBackToFleet}
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+              isDark ? "bg-white/5 text-zinc-200 hover:bg-white/10" : "bg-black/5 text-zinc-800 hover:bg-black/10"
+            }`}
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Fleet</span>
+          </motion.button>
+          <div className="flex items-center gap-2">
+            <Radar className={`h-4 w-4 text-emerald-500 ${scanning ? "animate-spin" : ""}`} />
+            <span className="text-sm font-semibold tracking-tight">Fleet Signal Radar</span>
+            <span className={`text-xs ${mutedCls}`}>· {counts.total} devices</span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             onClick={() => setFilter("all")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium ${filter === "all" ? (isDark ? "bg-zinc-100 text-zinc-900" : "bg-zinc-900 text-white") : (isDark ? "bg-zinc-800 text-zinc-300" : "bg-zinc-100 text-zinc-700")}`}
+            className={`rounded-full px-3 py-1 text-xs font-medium transition-all ${
+              filter === "all"
+                ? isDark ? "bg-zinc-100 text-zinc-900" : "bg-zinc-900 text-white"
+                : isDark ? "text-zinc-400 hover:bg-white/5" : "text-zinc-600 hover:bg-black/5"
+            }`}
           >
             All ({counts.total})
           </button>
           <button
             onClick={() => setFilter("online")}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium ${filter === "online" ? "bg-emerald-600 text-white" : (isDark ? "bg-zinc-800 text-emerald-400" : "bg-emerald-50 text-emerald-700")}`}
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all ${
+              filter === "online" ? "bg-emerald-500/20 text-emerald-500" : `${mutedCls} hover:bg-emerald-500/10`
+            }`}
           >
             <span className="h-2 w-2 rounded-full bg-emerald-500" /> Online ({counts.online})
           </button>
           <button
             onClick={() => setFilter("orange")}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium ${filter === "orange" ? "bg-amber-600 text-white" : (isDark ? "bg-zinc-800 text-amber-400" : "bg-amber-50 text-amber-700")}`}
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all ${
+              filter === "orange" ? "bg-amber-500/20 text-amber-500" : `${mutedCls} hover:bg-amber-500/10`
+            }`}
           >
             <span className="h-2 w-2 rounded-full bg-amber-500" /> Locked/Pending ({counts.orange})
           </button>
           <button
             onClick={() => setFilter("offline")}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium ${filter === "offline" ? "bg-rose-600 text-white" : (isDark ? "bg-zinc-800 text-rose-400" : "bg-rose-50 text-rose-700")}`}
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all ${
+              filter === "offline" ? "bg-rose-500/20 text-rose-500" : `${mutedCls} hover:bg-rose-500/10`
+            }`}
           >
             <span className="h-2 w-2 rounded-full bg-rose-500" /> Offline ({counts.offline})
           </button>
 
-          <button
+          <motion.button
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.97 }}
             onClick={handleStartScan}
-            className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-500"
+            className="ml-2 flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-emerald-500"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${scanning ? "animate-spin" : ""}`} />
-            {scanning ? "Scanning..." : "Broadcast Scan"}
-          </button>
+            <span>{scanning ? "Scanning..." : "Scan & Wake"}</span>
+          </motion.button>
         </div>
       </div>
 
-      {/* Main Split: Spider-Web Radar + Controls/List */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Left: Circular Spider-Web Radar */}
-        <div className={`relative flex flex-col items-center justify-center rounded-xl border p-4 lg:col-span-6 ${cardCls}`}>
-          <div className="relative aspect-square w-full max-w-[440px]">
+      {/* Borderless Main Layout: Big Centered Radar (8 cols) + Compact Slim Side List (4 cols) */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 items-center gap-6 lg:grid-cols-12">
+        {/* Big Centered Spider-Web Radar */}
+        <div className="relative flex h-full items-center justify-center lg:col-span-8">
+          <div className="relative aspect-square w-full max-w-[540px]">
+            {/* Ambient Pulse Rings */}
+            {scanning && (
+              <motion.div
+                initial={{ scale: 0.15, opacity: 0.45 }}
+                animate={{ scale: 0.98, opacity: 0 }}
+                transition={{ repeat: Infinity, duration: 2.2, ease: "easeOut" }}
+                className="pointer-events-none absolute inset-0 rounded-full border border-emerald-500/35"
+              />
+            )}
+
             <svg viewBox="0 0 100 100" className="h-full w-full overflow-visible">
-              {/* Concentric Spider-Web Rings */}
-              {[14, 26, 38, 46].map((r) => (
+              <defs>
+                <radialGradient id="radarGlow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="#10b981" stopOpacity={isDark ? "0.10" : "0.08"} />
+                  <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
+                </radialGradient>
+              </defs>
+              <circle cx="50" cy="50" r="46" fill="url(#radarGlow)" />
+              {[12, 23, 34, 45].map((r) => (
                 <circle
                   key={r}
                   cx="50"
                   cy="50"
                   r={r}
                   fill="none"
-                  stroke={isDark ? "#27272a" : "#e4e4e7"}
-                  strokeWidth="0.45"
-                  strokeDasharray={r === 46 ? "none" : "1.2 1.2"}
+                  stroke={ringStroke}
+                  strokeWidth="0.4"
+                  strokeDasharray={r === 45 ? "none" : "1.2 1.2"}
                 />
               ))}
-              {/* Radial Spider-Web Spokes */}
               {Array.from({ length: 12 }).map((_, i) => {
                 const a = (i * 30 * Math.PI) / 180;
                 return (
@@ -219,155 +270,189 @@ export function ScannerView({
                     key={i}
                     x1="50"
                     y1="50"
-                    x2={50 + Math.cos(a) * 46}
-                    y2={50 + Math.sin(a) * 46}
-                    stroke={isDark ? "#27272a" : "#e4e4e7"}
+                    x2={50 + Math.cos(a) * 45}
+                    y2={50 + Math.sin(a) * 45}
+                    stroke={spokeStroke}
                     strokeWidth="0.35"
                   />
                 );
               })}
-              {/* Center VPS Hub */}
-              <circle cx="50" cy="50" r="3.2" fill={isDark ? "#10b981" : "#059669"} />
+              <circle cx="50" cy="50" r="2.8" fill="#10b981" />
             </svg>
 
-            {/* Rotating Radar Sweep */}
-            {scanning && (
-              <motion.div
-                animate={{ rotate: 360 }}
-                transition={{ repeat: Infinity, duration: 2.2, ease: "linear" }}
-                className="pointer-events-none absolute inset-0 rounded-full"
-                style={{
-                  background: "conic-gradient(from 0deg, rgba(16,185,129,0.22) 0deg, rgba(16,185,129,0) 65deg)",
-                }}
-              />
-            )}
+            {/* Continuous Smooth Radar Sweep */}
+            <motion.div
+              animate={{ rotate: 360 }}
+              transition={{ repeat: Infinity, duration: scanning ? 2.0 : 6.0, ease: "linear" }}
+              className="pointer-events-none absolute inset-[4%] rounded-full"
+              style={{
+                background: scanning
+                  ? "conic-gradient(from 0deg, rgba(16,185,129,0.22) 0deg, rgba(16,185,129,0) 70deg)"
+                  : "conic-gradient(from 0deg, rgba(16,185,129,0.08) 0deg, rgba(16,185,129,0) 55deg)",
+              }}
+            />
 
-            {/* Plotted Device Activity Dots */}
+            {/* Smooth Animated Device Dots */}
             {radarDots.map(({ d, x, y }) => {
+              const isSelected = hovered?.node_id === d.node_id;
               const dotColor =
                 d.dot === "green"
-                  ? "bg-emerald-500 ring-emerald-500/30"
+                  ? "bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.65)]"
                   : d.dot === "orange"
-                  ? "bg-amber-500 ring-amber-500/30"
-                  : "bg-rose-500 ring-rose-500/30";
+                  ? "bg-amber-500 shadow-[0_0_12px_rgba(245,158,11,0.65)]"
+                  : "bg-rose-500 shadow-[0_0_12px_rgba(244,63,94,0.55)]";
               return (
-                <button
+                <motion.button
                   key={d.node_id}
+                  initial={{ scale: 0, opacity: 0 }}
+                  animate={{ scale: isSelected ? 1.45 : 1, opacity: 1 }}
+                  whileHover={{ scale: 1.5 }}
+                  transition={{ type: "spring", stiffness: 320, damping: 22 }}
                   onMouseEnter={() => setHovered(d)}
                   onClick={() => setHovered(d)}
                   style={{ left: `${x}%`, top: `${y}%` }}
-                  className={`absolute -translate-x-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full ring-4 transition-transform hover:scale-150 ${dotColor}`}
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full ${dotColor}`}
                   title={`${d.name} (${d.stage})`}
                 />
               );
             })}
 
-            {/* Hover Popup Card */}
-            {hovered && (
-              <div className={`absolute bottom-2 left-2 right-2 z-20 rounded-xl border p-3 shadow-lg ${cardCls}`}>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
+            {/* Translucent Hover Details & Controls Popover */}
+            <AnimatePresence>
+              {hovered && (
+                <motion.div
+                  key={hovered.node_id}
+                  initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  className={`absolute bottom-2 left-4 right-4 z-20 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 backdrop-blur-md ${
+                    isDark ? "bg-zinc-900/75 text-zinc-100" : "bg-white/85 text-zinc-900 shadow-lg"
+                  }`}
+                >
+                  <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold">{hovered.name}</span>
-                      <span className="rounded bg-zinc-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          hovered.dot === "green" ? "bg-emerald-500" : hovered.dot === "orange" ? "bg-amber-500" : "bg-rose-500"
+                        }`}
+                      />
+                      <span className="truncate text-sm font-semibold">{hovered.name}</span>
+                      <span className={`text-[10px] font-semibold uppercase tracking-wider ${mutedCls}`}>
                         {hovered.stage}
                       </span>
                     </div>
-                    <div className={`mt-0.5 text-[11px] ${mutedCls}`}>
+                    <div className={`mt-0.5 truncate text-[11px] ${mutedCls}`}>
                       {hovered.node_id} · {hovered.os} · CPU {hovered.cpu_pct.toFixed(0)}% · RAM {hovered.ram_pct.toFixed(0)}%
                       {hovered.screen_locked ? " · Lock Screen" : ""}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1">
+
+                  <div className="flex shrink-0 items-center gap-1.5">
                     {hovered.stage === "pending" && (
-                      <button
+                      <motion.button
+                        whileHover={{ scale: 1.08 }}
+                        whileTap={{ scale: 0.92 }}
                         onClick={() => {
                           onApproveNode(hovered.node_id);
                           onToast("success", `Approved ${hovered.name}`);
                         }}
                         title="Approve & Join"
-                        className="rounded-md bg-emerald-600 p-1.5 text-white hover:bg-emerald-500"
+                        className="rounded-full bg-emerald-600 p-2 text-white hover:bg-emerald-500"
                       >
                         <Check className="h-3.5 w-3.5" />
-                      </button>
+                      </motion.button>
                     )}
-                    <button
+                    <motion.button
+                      whileHover={{ scale: 1.08 }}
+                      whileTap={{ scale: 0.92 }}
                       onClick={() => {
                         keevgoBridge.wakeScannerDevice(hovered.node_id, hovered.mac_addr);
-                        onToast("info", `Sent wake/rejoin signal to ${hovered.name}`);
+                        onToast("info", `Wake & rejoin signal sent to ${hovered.name}`);
                       }}
-                      title="Wake / Reconnect Signal"
-                      className="rounded-md bg-amber-500/15 p-1.5 text-amber-500 hover:bg-amber-500/25"
+                      title="Send Wake / Reconnect Signal"
+                      className="rounded-full bg-amber-500/15 p-2 text-amber-500 hover:bg-amber-500/25"
                     >
                       <Zap className="h-3.5 w-3.5" />
-                    </button>
-                    <button
+                    </motion.button>
+                    <motion.button
+                      whileHover={{ scale: 1.08 }}
+                      whileTap={{ scale: 0.92 }}
                       onClick={() => {
                         keevgoBridge.setKeepAwake(hovered.node_id, !hovered.keep_awake);
                         onToast("info", `Keep-Awake ${!hovered.keep_awake ? "ON" : "OFF"} for ${hovered.name}`);
                       }}
                       title="Toggle Keep-Awake"
-                      className={`rounded-md p-1.5 ${hovered.keep_awake ? "bg-emerald-500/20 text-emerald-500" : "bg-zinc-500/15 text-zinc-400"}`}
+                      className={`rounded-full p-2 ${
+                        hovered.keep_awake ? "bg-emerald-500/20 text-emerald-500" : isDark ? "bg-white/5 text-zinc-400" : "bg-black/5 text-zinc-500"
+                      }`}
                     >
                       <Power className="h-3.5 w-3.5" />
-                    </button>
+                    </motion.button>
                     {hovered.connected && (
                       <>
-                        <button
+                        <motion.button
+                          whileHover={{ scale: 1.08 }}
+                          whileTap={{ scale: 0.92 }}
                           onClick={() => onOpenTerminal(hovered.node_id, "global-relay")}
                           title="Terminal"
-                          className="rounded-md bg-zinc-500/15 p-1.5 hover:bg-zinc-500/25"
+                          className={`rounded-full p-2 ${isDark ? "bg-white/5 hover:bg-white/10" : "bg-black/5 hover:bg-black/10"}`}
                         >
                           <Terminal className="h-3.5 w-3.5" />
-                        </button>
-                        <button
+                        </motion.button>
+                        <motion.button
+                          whileHover={{ scale: 1.08 }}
+                          whileTap={{ scale: 0.92 }}
                           onClick={() => onOpenScreen(hovered.node_id, "global-relay")}
                           title="Screen Mirror"
-                          className="rounded-md bg-zinc-500/15 p-1.5 hover:bg-zinc-500/25"
+                          className={`rounded-full p-2 ${isDark ? "bg-white/5 hover:bg-white/10" : "bg-black/5 hover:bg-black/10"}`}
                         >
                           <Monitor className="h-3.5 w-3.5" />
-                        </button>
+                        </motion.button>
                       </>
                     )}
                   </div>
-                </div>
-              </div>
-            )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
 
-        {/* Right: Searchable Fleet Status & Controls */}
-        <div className={`flex min-h-0 flex-col rounded-xl border p-4 lg:col-span-6 ${cardCls}`}>
-          <div className="mb-3 flex items-center gap-2">
-            <div className={`flex flex-1 items-center gap-2 rounded-lg border px-3 py-1.5 ${isDark ? "border-zinc-800 bg-zinc-950" : "border-zinc-200 bg-zinc-50"}`}>
-              <Search className="h-3.5 w-3.5 text-zinc-400" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search hostname or device_id..."
-                className="w-full bg-transparent text-xs outline-none"
-              />
-            </div>
+        {/* Slim Borderless Side Fleet List (4 cols) */}
+        <div className="flex h-full min-h-0 flex-col lg:col-span-4">
+          <div className={`mb-2 flex items-center gap-2 rounded-full px-3 py-1.5 ${isDark ? "bg-white/5" : "bg-black/5"}`}>
+            <Search className="h-3.5 w-3.5 text-zinc-400" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter devices..."
+              className="w-full bg-transparent text-xs outline-none"
+            />
           </div>
 
-          <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+          <div className="flex-1 divide-y divide-zinc-500/10 overflow-y-auto pr-1">
             {filtered.slice(0, 100).map((d) => (
-              <div
+              <motion.div
                 key={d.node_id}
+                whileHover={{ x: 2 }}
+                transition={{ duration: 0.12 }}
                 onMouseEnter={() => setHovered(d)}
-                className={`flex items-center justify-between gap-2 rounded-lg border p-2.5 ${isDark ? "border-zinc-800 bg-zinc-950/60" : "border-zinc-200 bg-zinc-50/60"}`}
+                className={`flex items-center justify-between gap-2 rounded-lg px-2 py-2 transition-colors ${
+                  hovered?.node_id === d.node_id
+                    ? isDark ? "bg-white/5" : "bg-black/5"
+                    : "hover:bg-zinc-500/5"
+                }`}
               >
-                <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex min-w-0 items-center gap-2">
                   <span
-                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                    className={`h-2 w-2 shrink-0 rounded-full ${
                       d.dot === "green" ? "bg-emerald-500" : d.dot === "orange" ? "bg-amber-500" : "bg-rose-500"
                     }`}
                   />
                   <div className="min-w-0">
-                    <div className="truncate text-xs font-semibold">{d.name}</div>
-                    <div className={`truncate text-[11px] ${mutedCls}`}>
-                      {d.node_id} · {d.stage.toUpperCase()}
-                      {d.screen_locked ? " · LOCKED" : ""}
+                    <div className="truncate text-xs font-medium">{d.name}</div>
+                    <div className={`truncate text-[10px] ${mutedCls}`}>
+                      {d.stage.toUpperCase()} · {d.node_id}
                     </div>
                   </div>
                 </div>
@@ -376,9 +461,10 @@ export function ScannerView({
                   {d.stage === "pending" && (
                     <button
                       onClick={() => onApproveNode(d.node_id)}
-                      className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                      title="Approve & Join"
+                      className="rounded-full bg-emerald-600 p-1.5 text-white hover:bg-emerald-500"
                     >
-                      Join
+                      <Check className="h-3 w-3" />
                     </button>
                   )}
                   <button
@@ -386,28 +472,31 @@ export function ScannerView({
                       keevgoBridge.wakeScannerDevice(d.node_id, d.mac_addr);
                       onToast("info", `Wake signal sent to ${d.name}`);
                     }}
-                    className="rounded bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-500 hover:bg-amber-500/25"
+                    title="Wake / Rejoin"
+                    className="rounded-full p-1.5 text-amber-500 transition-colors hover:bg-amber-500/15"
                   >
-                    Wake
+                    <Zap className="h-3.5 w-3.5" />
                   </button>
                   <button
                     onClick={() => keevgoBridge.setKeepAwake(d.node_id, !d.keep_awake)}
                     title="Keep Awake"
-                    className={`rounded p-1 ${d.keep_awake ? "bg-emerald-500/20 text-emerald-500" : "bg-zinc-500/10 text-zinc-400"}`}
+                    className={`rounded-full p-1.5 transition-colors ${
+                      d.keep_awake ? "text-emerald-500 hover:bg-emerald-500/15" : "text-zinc-400 hover:bg-zinc-500/15"
+                    }`}
                   >
-                    {d.keep_awake ? <Wifi className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5" />}
+                    {d.keep_awake ? <Wifi className="h-3.5 w-3.5" /> : <Shield className="h-3.5 w-3.5" />}
                   </button>
                 </div>
-              </div>
+              </motion.div>
             ))}
             {filtered.length === 0 && (
-              <div className={`py-12 text-center text-xs ${mutedCls}`}>
-                No devices match this filter. Click <strong>Broadcast Scan</strong> to probe all connected nodes.
+              <div className={`py-10 text-center text-xs ${mutedCls}`}>
+                No devices found. Click <strong>Scan &amp; Wake</strong> to probe.
               </div>
             )}
           </div>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }

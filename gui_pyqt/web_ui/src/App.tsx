@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Layers, LayoutGrid, Lock, LogOut, Monitor, Moon, Radar, RefreshCw, ScrollText, ShieldCheck, Sparkles, Sun } from "lucide-react";
+import { Layers, LayoutGrid, Lock, LogOut, Monitor, Moon, RefreshCw, ScrollText, ShieldCheck, Sparkles, Sun } from "lucide-react";
 import { keevgoBridge } from "./bridge";
 import { AgentStudioView } from "./components/AgentStudioView";
 import { AuthConsentView } from "./components/AuthConsentView";
@@ -9,13 +9,11 @@ import { DesktopStatusFooter, ToastStack, type ToastItem } from "./components/De
 import { DeviceInspectorView } from "./components/DeviceInspectorView";
 import { FleetView } from "./components/FleetView";
 import { ModelsLogsView } from "./components/ModelsLogsView";
-import { ScannerView } from "./components/ScannerView";
 import { ScreenWallView } from "./components/ScreenWallView";
 import type { ActiveNode, AuthState, LogEntry, SwarmState, ThemeMode, WorkspaceTab } from "./types";
 
 const NAV_ITEMS: { id: WorkspaceTab; label: string; icon: typeof LayoutGrid }[] = [
   { id: "fleet", label: "Fleet", icon: LayoutGrid },
-  { id: "scanner", label: "Scanner", icon: Radar },
   { id: "grid", label: "Grid", icon: Layers },
   { id: "studio", label: "Studio", icon: Sparkles },
   { id: "screen", label: "Screen", icon: Monitor },
@@ -385,20 +383,9 @@ export function App() {
                     keevgoBridge.disconnectNode(id);
                   }}
                   onEnterLocalMaster={() => setActiveTab("studio")}
+                  onToast={pushToast}
                 />
               )}
-            </div>
-
-            <div className={activeTab === "scanner" ? "h-full w-full" : "hidden"}>
-              <ScannerView
-                theme={theme}
-                activeNodes={state.active_nodes}
-                pendingNodes={state.pending_nodes}
-                onApproveNode={(id) => keevgoBridge.approveNode(id)}
-                onOpenTerminal={(id, addr) => keevgoBridge.openTerminal(id, addr)}
-                onOpenScreen={(id, addr) => keevgoBridge.openScreenMirror(id, addr)}
-                onToast={pushToast}
-              />
             </div>
 
             <div className={activeTab === "grid" ? "h-full w-full" : "hidden"}>

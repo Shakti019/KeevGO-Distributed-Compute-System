@@ -9,12 +9,14 @@ import {
   Monitor,
   MoreVertical,
   Plus,
+  Radar,
   ShieldCheck,
   Terminal,
   X,
 } from "lucide-react";
 import type { ActiveNode, PendingNode, ThemeMode } from "../types";
 import { keevgoBridge } from "../bridge";
+import { ScannerView } from "./ScannerView";
 
 interface FleetViewProps {
   theme: ThemeMode;
@@ -34,6 +36,7 @@ interface FleetViewProps {
   onDeployBrowser: (nodeId: string) => void;
   onDisconnectNode: (nodeId: string) => void;
   onEnterLocalMaster: () => void;
+  onToast?: (level: "info" | "success" | "error", msg: string) => void;
 }
 
 const RING_COLORS = [
@@ -62,7 +65,9 @@ export function FleetView({
   onDeployBrowser,
   onDisconnectNode,
   onEnterLocalMaster,
+  onToast,
 }: FleetViewProps) {
+  const [showScanner, setShowScanner] = useState(false);
   const [menuNodeId, setMenuNodeId] = useState<string | null>(null);
   const [inviteCmd, setInviteCmd] = useState<string | null>(null);
   const [cmdModeTab, setCmdModeTab] = useState<"connect" | "cli" | "linux" | "windows" | "lan">("connect");
@@ -119,8 +124,40 @@ export function FleetView({
     }
   };
 
+  if (showScanner) {
+    return (
+      <ScannerView
+        theme={theme}
+        activeNodes={activeNodes}
+        pendingNodes={pendingNodes}
+        onApproveNode={onApproveNode}
+        onOpenTerminal={onOpenTerminal}
+        onOpenScreen={onOpenScreen}
+        onBackToFleet={() => setShowScanner(false)}
+        onToast={onToast || (() => {})}
+      />
+    );
+  }
+
   return (
     <div className="relative flex h-full flex-col justify-between overflow-y-auto px-8 pb-6 pt-6">
+      <div className="flex justify-end pb-2">
+        <motion.button
+          type="button"
+          whileHover={{ scale: 1.04 }}
+          whileTap={{ scale: 0.96 }}
+          onClick={() => setShowScanner(true)}
+          title="Open Fleet Spider-Web Scanner"
+          className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+            isDark
+              ? "bg-white/5 text-emerald-400 hover:bg-emerald-500/15"
+              : "bg-black/5 text-emerald-700 hover:bg-emerald-500/10"
+          }`}
+        >
+          <Radar className="h-3.5 w-3.5" />
+          <span>Scanner</span>
+        </motion.button>
+      </div>
       <AnimatePresence>
         {pendingNodes.length > 0 && (
           <motion.div

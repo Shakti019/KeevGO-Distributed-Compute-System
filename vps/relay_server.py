@@ -447,7 +447,9 @@ async def ws_master(websocket: WebSocket, channel_id: str) -> None:
                 continue
 
             if mtype == "scanner_wake" and target_id:
-                mac = str(msg.get("mac_addr") or (_SCANNER_DEVICES.get(channel_id, {}).get(target_id) or {}).get("mac_addr") or "")
+                rec = _SCANNER_DEVICES.setdefault(channel_id, {}).setdefault(target_id, {"node_id": target_id})
+                rec["pending_wake"] = True
+                mac = str(msg.get("mac_addr") or rec.get("mac_addr") or "")
                 if mac:
                     wol_pkt = json.dumps({"type": "task_request", "task_id": f"wol-{int(time.time())}", "action": "scanner.wol", "arguments": {"mac_addr": mac, "target_node_id": target_id}})
                     for nid, w_ws in list(workers.items()):

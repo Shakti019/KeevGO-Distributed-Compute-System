@@ -1,6 +1,6 @@
 export type ThemeMode = "light" | "dark";
 
-export type WorkspaceTab = "fleet" | "scanner" | "grid" | "studio" | "screen" | "models";
+export type WorkspaceTab = "fleet" | "grid" | "studio" | "screen" | "models";
 
 export interface ScannerDevice {
   node_id: string;
