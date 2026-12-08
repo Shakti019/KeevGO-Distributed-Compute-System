@@ -348,7 +348,14 @@ def windows_connect_bootstrap(username: str, request: Request) -> str:
         f'$dir = Join-Path $env:LOCALAPPDATA "KeevGO"\n'
         f'New-Item -ItemType Directory -Force -Path $dir | Out-Null\n'
         f'$exe = Join-Path $dir "keevgo.exe"\n'
-        f'Invoke-WebRequest -UseBasicParsing -Uri "{base}/dl/keevgo.exe" -OutFile $exe\n'
+        f'for ($i = 1; $i -le 3; $i++) {{\n'
+        f'  try {{\n'
+        f'    Invoke-WebRequest -UseBasicParsing -Uri "{base}/dl/keevgo.exe" -OutFile $exe\n'
+        f'    $bytes = [System.IO.File]::ReadAllBytes($exe)\n'
+        f'    if ($bytes.Length -gt 5000000 -and $bytes[0] -eq 0x4D -and $bytes[1] -eq 0x5A) {{ break }}\n'
+        f'  }} catch {{}}\n'
+        f'  Start-Sleep -Seconds (2 * $i)\n'
+        f'}}\n'
         f'& $exe connect --username "{username}" --relay "{base}"\n'
     )
 
