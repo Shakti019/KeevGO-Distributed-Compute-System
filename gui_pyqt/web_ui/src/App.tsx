@@ -171,7 +171,7 @@ export function App() {
       }`}
     >
       <header
-        className={`flex h-14 shrink-0 items-center justify-between border-b px-6 transition-colors ${
+        className={`flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 transition-colors sm:px-6 ${
           isDark
             ? "border-zinc-800/80 bg-zinc-950"
             : "border-zinc-200/70 bg-white"
@@ -315,7 +315,7 @@ export function App() {
         </div>
       </header>
 
-      <main className="relative flex-1 overflow-hidden">
+      <main className="relative min-h-0 flex-1 overflow-hidden">
           <div className="h-full w-full">
             <div className={activeTab === "fleet" ? "h-full w-full" : "hidden"}>
               {inspectedNode ? (

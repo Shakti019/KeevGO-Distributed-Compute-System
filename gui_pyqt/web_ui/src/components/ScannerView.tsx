@@ -231,8 +231,8 @@ export function ScannerView({
       {/* Borderless Main Layout: Big Centered Radar (8 cols) + Compact Slim Side List (4 cols) */}
       <div className="grid min-h-0 flex-1 grid-cols-1 items-center gap-6 lg:grid-cols-12">
         {/* Big Centered Spider-Web Radar */}
-        <div className="relative flex h-full items-center justify-center lg:col-span-8">
-          <div className="relative aspect-square w-full max-w-[540px]">
+        <div className="relative flex h-full min-h-0 items-center justify-center lg:col-span-8">
+          <div className="relative aspect-square w-full max-w-[min(520px,56vh)]">
             {/* Ambient Pulse Rings */}
             {scanning && (
               <motion.div

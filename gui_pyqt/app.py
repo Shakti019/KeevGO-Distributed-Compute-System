@@ -64,8 +64,16 @@ class SHACMainWindow(QMainWindow):
         icon_path = os.path.join(project_root, "assets", "icon.ico")
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
-        self.resize(1240, 820)
-        self.setMinimumSize(980, 640)
+        screen = QApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen else None
+        if avail:
+            init_w = min(1240, max(720, int(avail.width() * 0.92)))
+            init_h = min(820, max(520, int(avail.height() * 0.90)))
+            self.resize(init_w, init_h)
+            self.setMinimumSize(min(720, max(480, avail.width() - 32)), min(500, max(380, avail.height() - 32)))
+        else:
+            self.resize(1160, 740)
+            self.setMinimumSize(720, 500)
 
         # Apply true black OS native window titlebar
         self._apply_dark_titlebar()
@@ -353,10 +361,16 @@ class SHACMainWindow(QMainWindow):
     def _center_on_screen(self):
         screen = QApplication.primaryScreen()
         if screen:
-            screen_geo = screen.availableGeometry()
+            avail = screen.availableGeometry()
             win_geo = self.frameGeometry()
-            win_geo.moveCenter(screen_geo.center())
-            self.move(win_geo.topLeft())
+            if win_geo.width() > avail.width() or win_geo.height() > avail.height():
+                self.resize(min(win_geo.width(), avail.width()), min(win_geo.height(), avail.height()))
+                win_geo = self.frameGeometry()
+            win_geo.moveCenter(avail.center())
+            tl = win_geo.topLeft()
+            tl.setX(max(avail.left(), min(tl.x(), avail.right() - win_geo.width() + 1)))
+            tl.setY(max(avail.top(), min(tl.y(), avail.bottom() - win_geo.height() + 1)))
+            self.move(tl)
 
     def _authenticate_master(self) -> bool:
         auth = self.bridge.admin_auth
