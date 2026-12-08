@@ -449,14 +449,26 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
             except Exception:
                 outbox.append(obj)
 
+        def _http_can_send() -> bool:
+            return len(outbox) < 2
+
         announced = False
         while True:
-            batch = list(outbox)
-            outbox.clear()
+            batch: list[dict] = []
+            batch_bytes = 0
+            while outbox:
+                nxt = outbox[0]
+                sz = len(json.dumps(nxt))
+                if batch and (batch_bytes + sz) > 350_000:
+                    break
+                batch.append(outbox.pop(0))
+                batch_bytes += sz
             try:
                 resp = await asyncio.to_thread(_fetch_json, sync_url, "POST", {"messages": batch})
             except Exception:
-                outbox[:0] = batch
+                keep = [m for m in batch if m.get("action") != "screen.frame"]
+                if keep:
+                    outbox[:0] = keep
                 await asyncio.sleep(2.0)
                 if (asyncio.get_running_loop().time() - started_at) >= ws_retry_seconds:
                     return "retry_ws"
@@ -475,14 +487,14 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                 last_activity = asyncio.get_running_loop().time()
                 for raw in inbound:
                     for msg in decode_tunnel_frame(raw):
-                        st = await _dispatch_msg(msg, hello, _http_enqueue, _http_direct_send)
+                        st = await _dispatch_msg(msg, hello, _http_enqueue, _http_direct_send, _http_can_send)
                         if st == "rejected":
                             return "rejected"
 
             now_t = asyncio.get_running_loop().time()
             if (now_t - started_at) >= ws_retry_seconds and not outbox:
                 return "retry_ws"
-            poll_delay = 0.25 if (outbox or (now_t - last_activity) < 5.0) else 0.8
+            poll_delay = 0.05 if outbox else (0.25 if (now_t - last_activity) < 5.0 else 0.8)
             await asyncio.sleep(poll_delay)
 
     reconnect_attempt = 0
