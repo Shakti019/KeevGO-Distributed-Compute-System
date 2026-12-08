@@ -218,10 +218,45 @@ async def _broadcast_to_workers(channel_id: str, raw: str, exclude_id: str = "")
     return sent
 
 
+_HTTP_SWEEPER_STARTED = False
+
+
+def _ensure_http_sweeper() -> None:
+    global _HTTP_SWEEPER_STARTED
+    if _HTTP_SWEEPER_STARTED:
+        return
+    _HTTP_SWEEPER_STARTED = True
+    import asyncio
+
+    async def _sweep_loop() -> None:
+        while True:
+            await asyncio.sleep(15)
+            now_m = time.monotonic()
+            for ch_id, hmap in list(_HTTP_WORKERS.items()):
+                expired = [nid for nid, ts in list(hmap.items()) if (now_m - ts) >= 35.0]
+                for nid in expired:
+                    hmap.pop(nid, None)
+                    if nid not in _WORKERS.get(ch_id, {}):
+                        notice = json.dumps({"type": "worker_offline", "node_id": nid})
+                        for m_ws in list(_MASTERS.get(ch_id, set())):
+                            try:
+                                await m_ws.send_text(notice)
+                            except Exception:
+                                pass
+
+    try:
+        asyncio.create_task(_sweep_loop())
+    except Exception:
+        _HTTP_SWEEPER_STARTED = False
+
+
 @app.post("/api/worker/sync/{channel_id}/{node_id}")
 async def http_worker_sync(channel_id: str, node_id: str, request: Request) -> Dict[str, Any]:
     """HTTP fallback transport for networks/firewalls that block ws:// WebSockets."""
-    _HTTP_WORKERS.setdefault(channel_id, {})[node_id] = time.monotonic()
+    _ensure_http_sweeper()
+    ch_http = _HTTP_WORKERS.setdefault(channel_id, {})
+    was_active = (time.monotonic() - ch_http.get(node_id, 0.0)) < 35.0
+    ch_http[node_id] = time.monotonic()
     try:
         body = await request.json()
     except Exception:
@@ -318,6 +353,22 @@ async def http_worker_sync(channel_id: str, node_id: str, request: Request) -> D
                 await m_ws.send_text(raw_fwd)
             except Exception:
                 pass
+
+    if not was_active and not any(isinstance(m, dict) and m.get("type") in ("worker_join_request", "worker_hello") for m in incoming):
+        meta = _APPROVED_NODES.get(channel_id, {}).get(node_id)
+        if meta:
+            hello_fwd = json.dumps({
+                "type": "worker_hello",
+                "node_id": node_id,
+                "name": meta.get("name", node_id),
+                "os": meta.get("os", "Windows"),
+                "capabilities": meta.get("capabilities") or {},
+            })
+            for m_ws in list(_MASTERS.get(channel_id, set())):
+                try:
+                    await m_ws.send_text(hello_fwd)
+                except Exception:
+                    pass
 
     drained = direct_replies + list(outbox)
     outbox.clear()
@@ -636,15 +687,21 @@ def windows_bootstrap_script(code: str, request: Request) -> str:
 @app.websocket("/ws/master/{channel_id}")
 async def ws_master(websocket: WebSocket, channel_id: str) -> None:
     await websocket.accept()
+    _ensure_http_sweeper()
     _MASTERS.setdefault(channel_id, set()).add(websocket)
 
-    # Replay cached pending requests & online approved workers immediately
+    # Replay cached pending requests & online approved workers (both WS and active HTTP fallback)
     for req_item in list(_PENDING_REQUESTS.get(channel_id, {}).values()):
         try:
             await websocket.send_text(json.dumps(req_item))
         except Exception:
             pass
-    for nid, w_ws in list(_WORKERS.get(channel_id, {}).items()):
+    now_m = time.monotonic()
+    online_nids = list(_WORKERS.get(channel_id, {}).keys()) + [
+        nid for nid, ts in list(_HTTP_WORKERS.get(channel_id, {}).items())
+        if (now_m - ts) < 35.0 and nid not in _WORKERS.get(channel_id, {})
+    ]
+    for nid in online_nids:
         meta = _APPROVED_NODES.get(channel_id, {}).get(nid)
         if meta:
             try:

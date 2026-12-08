@@ -378,6 +378,22 @@ class TestE2EExeToMasterFullFlow(unittest.TestCase):
                         cmd_txt = r.read().decode("utf-8")
                     self.assertIn("taskkill /F /IM keevgo.exe", cmd_txt)
                     self.assertIn("/ps-connect/kshaktisingh111", cmd_txt)
+
+                    # Verify reconnected Master immediately sees active HTTP-polling worker in Fleet
+                    master2 = MasterRelayClient(
+                        on_nodes_changed=lambda: None,
+                        on_task_response=lambda resp: None,
+                        on_log=lambda lvl, msg: None,
+                    )
+                    master2.start("http-fb", f"http://127.0.0.1:{port}")
+                    try:
+                        for _ in range(40):
+                            if any((n.get("id") or n.get("node_id")) == "vps-http01" for n in master2.get_active_nodes()):
+                                break
+                            time.sleep(0.1)
+                        self.assertTrue(any((n.get("id") or n.get("node_id")) == "vps-http01" for n in master2.get_active_nodes()))
+                    finally:
+                        master2.stop()
                 finally:
                     websockets.connect = orig_ws_connect
                     if "loop" in worker_loop_ref and "task" in worker_loop_ref:
