@@ -69,33 +69,26 @@ function CircularMetricBox({
   isDark: boolean;
 }) {
   const clamped = Math.max(0, Math.min(100, value));
-  const r = 36;
+  const r = 24;
   const circ = 2 * Math.PI * r;
   const offset = circ - (clamped / 100) * circ;
-  const r2 = 27;
+  const r2 = 18;
   const circ2 = 2 * Math.PI * r2;
   const clamped2 = Math.max(0, Math.min(100, secondaryValue ?? 0));
   const offset2 = circ2 - (clamped2 / 100) * circ2;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: "easeOut" }}
-      className={`flex items-center gap-4 rounded-2xl border p-4 transition-colors duration-300 ${
-        isDark ? "border-zinc-800 bg-zinc-900/75 text-zinc-100" : "border-zinc-200 bg-white text-zinc-900 shadow-sm"
-      }`}
-    >
-      <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
-        <svg className="h-24 w-24 -rotate-90" viewBox="0 0 88 88">
-          <circle cx="44" cy="44" r={r} fill="none" stroke={isDark ? "#27272A" : "#E4E4E7"} strokeWidth="7" />
+    <div className="flex items-center gap-3 px-3 py-2.5">
+      <div className="relative flex h-14 w-14 shrink-0 items-center justify-center">
+        <svg className="h-14 w-14 -rotate-90" viewBox="0 0 60 60">
+          <circle cx="30" cy="30" r={r} fill="none" stroke={isDark ? "#27272A" : "#E4E4E7"} strokeWidth="5" />
           <circle
-            cx="44"
-            cy="44"
+            cx="30"
+            cy="30"
             r={r}
             fill="none"
             stroke={color}
-            strokeWidth="7"
+            strokeWidth="5"
             strokeLinecap="round"
             strokeDasharray={circ}
             strokeDashoffset={offset}
@@ -103,14 +96,14 @@ function CircularMetricBox({
           />
           {secondaryValue !== undefined && secondaryColor && (
             <>
-              <circle cx="44" cy="44" r={r2} fill="none" stroke={isDark ? "#18181B" : "#F4F4F5"} strokeWidth="4.5" />
+              <circle cx="30" cy="30" r={r2} fill="none" stroke={isDark ? "#18181B" : "#F4F4F5"} strokeWidth="3.5" />
               <circle
-                cx="44"
-                cy="44"
+                cx="30"
+                cy="30"
                 r={r2}
                 fill="none"
                 stroke={secondaryColor}
-                strokeWidth="4.5"
+                strokeWidth="3.5"
                 strokeLinecap="round"
                 strokeDasharray={circ2}
                 strokeDashoffset={offset2}
@@ -120,15 +113,15 @@ function CircularMetricBox({
           )}
         </svg>
         <div className="absolute text-center tabular-nums">
-          <div className="text-sm font-bold leading-tight">{centerText}</div>
+          <div className="text-[11px] font-bold leading-none">{centerText}</div>
         </div>
       </div>
       <div className="min-w-0 flex-1">
-        <div className="text-xs font-semibold uppercase tracking-wider opacity-60">{title}</div>
-        <div className="mt-1 truncate text-base font-bold tabular-nums">{subtitle}</div>
-        <div className="mt-0.5 truncate text-[11px] opacity-65 tabular-nums">{detail}</div>
+        <div className="truncate text-[10px] font-semibold uppercase tracking-wider opacity-60">{title}</div>
+        <div className="truncate text-xs font-bold tabular-nums">{subtitle}</div>
+        <div className="truncate text-[10px] opacity-60 tabular-nums">{detail}</div>
       </div>
-    </motion.div>
+    </div>
   );
 }
 
@@ -503,15 +496,24 @@ export function ComputeGridView({ theme, onToast }: ComputeGridViewProps) {
         </div>
       </div>
 
-      {/* Row 1: 4 Circular Data Presentation Boxes */}
-      <div className="mb-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Row 1: Single Unified 4-Gauge Bar */}
+      <motion.div
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25 }}
+        className={`mb-3.5 grid grid-cols-2 divide-y md:grid-cols-4 md:divide-x md:divide-y-0 rounded-2xl border transition-colors duration-300 ${
+          isDark
+            ? "divide-zinc-800 border-zinc-800 bg-zinc-900/75 text-zinc-100"
+            : "divide-zinc-200 border-zinc-200 bg-white text-zinc-900 shadow-sm"
+        }`}
+      >
         <CircularMetricBox
           value={cpuAllocPct}
           secondaryValue={grid.summary.avg_cpu_pct ?? 0}
           centerText={`${grid.summary.allocated_cores}/${grid.summary.total_cores}`}
-          title="CPU Compute Pool"
-          subtitle={`${grid.summary.free_cores} Cores Free · ${grid.summary.locked_cores} Locked`}
-          detail={`Live Avg Load: ${(grid.summary.avg_cpu_pct ?? 0).toFixed(1)}% across fleet`}
+          title="CPU Pool"
+          subtitle={`${grid.summary.free_cores} Free · ${grid.summary.locked_cores} Run`}
+          detail={`Load ${(grid.summary.avg_cpu_pct ?? 0).toFixed(1)}%`}
           color="#6366F1"
           secondaryColor="#10B981"
           isDark={isDark}
@@ -520,9 +522,9 @@ export function ComputeGridView({ theme, onToast }: ComputeGridViewProps) {
           value={ramAllocPct}
           secondaryValue={grid.summary.avg_ram_pct ?? 0}
           centerText={`${grid.summary.allocated_ram_gb}G`}
-          title="Real Memory Pool"
-          subtitle={`${usedRamGb} GB OS Used · ${grid.summary.free_ram_gb} GB Free`}
-          detail={`Locked: ${grid.summary.locked_ram_gb} GB · Unallocated: ${unallocRamGb} GB`}
+          title="Memory Pool"
+          subtitle={`${usedRamGb}G Used · ${grid.summary.free_ram_gb}G Free`}
+          detail={`Locked ${grid.summary.locked_ram_gb}G / ${grid.summary.total_ram_gb}G`}
           color="#06B6D4"
           secondaryColor="#3B82F6"
           isDark={isDark}
@@ -531,139 +533,152 @@ export function ComputeGridView({ theme, onToast }: ComputeGridViewProps) {
           value={jobPct}
           centerText={shardsTotal > 0 ? `${shardsDone}/${shardsTotal}` : "IDLE"}
           title="Task Monitor"
-          subtitle={latestJob ? `${latestJob.job_id} (${latestJob.status})` : "No Active Job"}
-          detail={latestJob ? `${latestJob.job_type} · ${latestJob.total_cores}C / ${latestJob.total_ram_gb}GB` : "Ready to dispatch shards"}
+          subtitle={latestJob ? `${latestJob.job_id}` : "Ready"}
+          detail={latestJob ? `${latestJob.status} · ${latestJob.total_cores}C` : "No active shards"}
           color="#10B981"
           isDark={isDark}
         />
         <CircularMetricBox
           value={latestSps > 0 ? 100 : gpuCountTotal > 0 ? (gpuEnabledCount / gpuCountTotal) * 100 : 0}
-          centerText={latestSps > 0 ? formatSamples(latestSps) : `${grid.summary.total_vram_gb}G`}
-          title="Throughput & GPU"
-          subtitle={latestSps > 0 ? `${Math.round(latestSps).toLocaleString()} / sec` : `${gpuEnabledCount} / ${gpuCountTotal} GPUs`}
-          detail={`${grid.summary.total_vram_gb} GB VRAM enabled in Active Pool`}
+          centerText={latestSps > 0 ? formatSamples(latestSps) : `${gpuEnabledCount} GPU`}
+          title="Speed & GPU"
+          subtitle={latestSps > 0 ? `${Math.round(latestSps).toLocaleString()}/s` : `${gpuEnabledCount}/${gpuCountTotal} Active`}
+          detail={`${grid.summary.total_vram_gb} GB VRAM`}
           color="#F59E0B"
           isDark={isDark}
         />
-      </div>
+      </motion.div>
 
-      {/* Row 2: Real CPU Core Cell Grid + Real Memory Cell Grid */}
-      <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* CPU Core Cell Grid */}
-        <div
-          className={`rounded-2xl border p-4 transition-colors duration-300 ${
+      {/* Row 2: Unified Combined CPU+GPU Cores (Left) | Unified Combined Memory Cells (Right) */}
+      <div className="mb-3.5 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+        {/* Unified Combined CPU + GPU Cell Grid */}
+        <motion.div
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3 }}
+          className={`rounded-2xl border p-3.5 transition-colors duration-300 ${
             isDark ? "border-zinc-800 bg-zinc-900/75" : "border-zinc-200 bg-white shadow-sm"
           }`}
         >
-          <div className="mb-2.5 flex items-center justify-between text-xs">
+          <div className="mb-2 flex items-center justify-between text-xs">
             <span className="flex items-center gap-1.5 font-semibold">
               <Cpu className="h-3.5 w-3.5 text-indigo-500" />
-              Combined CPU Core Grid ({grid.summary.allocated_cores} / {grid.summary.total_cores} Cores)
+              Combined CPU & GPU Grid ({grid.summary.allocated_cores}/{grid.summary.total_cores}C · {gpuEnabledCount} GPU)
             </span>
             <span className="opacity-70 tabular-nums">
               {grid.summary.locked_cores} Running · {grid.summary.free_cores} Free
             </span>
           </div>
-          {activeNodes.length === 0 ? (
-            <div className="rounded-xl border border-dashed p-4 text-center text-xs opacity-50">No active CPU cores in Grid.</div>
+          {grid.summary.total_cores === 0 ? (
+            <div className="rounded-xl border border-dashed p-3 text-center text-xs opacity-50">No active cores in Grid.</div>
           ) : (
-            <div className="space-y-2">
-              {activeNodes.map((n) => (
-                <div key={n.node_id} className="flex flex-wrap items-center gap-1.5">
-                  <span className="w-28 truncate text-[11px] font-medium opacity-75">{n.name}</span>
-                  <div className="flex flex-wrap gap-1">
-                    {Array.from({ length: Math.min(32, n.total_cores) }).map((_, ci) => {
-                      const locked = ci < n.locked_cores;
-                      const alloc = ci < n.allocated_cores;
-                      return (
-                        <span
-                          key={ci}
-                          title={`${n.name} Core ${ci}: ${locked ? "Running/Locked" : alloc ? "Free" : "Unallocated"}`}
-                          className={`flex h-5 w-6 items-center justify-center rounded text-[9px] font-bold tabular-nums transition-all duration-300 ${
-                            locked
-                              ? "animate-pulse bg-indigo-600 text-white"
-                              : alloc
-                                ? isDark ? "bg-emerald-500/25 text-emerald-300 border border-emerald-500/40" : "bg-emerald-100 text-emerald-800 border border-emerald-300"
-                                : isDark ? "bg-zinc-800/80 text-zinc-500" : "bg-zinc-100 text-zinc-400"
-                          }`}
-                        >
-                          C{ci}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Real Memory Cell Grid */}
-        <div
-          className={`rounded-2xl border p-4 transition-colors duration-300 ${
-            isDark ? "border-zinc-800 bg-zinc-900/75" : "border-zinc-200 bg-white shadow-sm"
-          }`}
-        >
-          <div className="mb-2.5 flex items-center justify-between text-xs">
-            <span className="flex items-center gap-1.5 font-semibold">
-              <HardDrive className="h-3.5 w-3.5 text-cyan-500" />
-              Real Memory Cell Grid ({grid.summary.total_ram_gb} GB Combined)
-            </span>
-            <span className="opacity-70 tabular-nums">
-              OS Used: {usedRamGb} GB · Free: {grid.summary.free_ram_gb} GB
-            </span>
-          </div>
-          {activeNodes.length === 0 ? (
-            <div className="rounded-xl border border-dashed p-4 text-center text-xs opacity-50">No active memory cells in Grid.</div>
-          ) : (
-            <div className="space-y-2">
-              {activeNodes.map((n) => {
-                const totalCells = Math.max(1, Math.round(n.total_ram_gb));
-                const lockedCells = Math.round(n.locked_ram_gb);
-                const ramUsedGbNode = n.ram_used_gb ?? +((n.total_ram_gb * n.ram_used_pct) / 100).toFixed(1);
-                const usedCells = Math.round(ramUsedGbNode);
-                const allocCells = Math.round(n.allocated_ram_gb);
+            <div className="flex flex-wrap gap-1">
+              {Array.from({ length: grid.summary.total_cores }).map((_, ci) => {
+                const locked = ci < grid.summary.locked_cores;
+                const alloc = ci < grid.summary.allocated_cores;
                 return (
-                  <div key={n.node_id} className="flex flex-wrap items-center gap-1.5">
-                    <span className="w-28 truncate text-[11px] font-medium opacity-75">
-                      {n.name} ({n.total_ram_gb}G)
-                    </span>
-                    <div className="flex flex-wrap gap-1">
-                      {Array.from({ length: Math.min(32, totalCells) }).map((_, mi) => {
-                        const isLocked = mi < lockedCells;
-                        const isUsed = !isLocked && mi < Math.min(allocCells, lockedCells + usedCells);
-                        const isAlloc = mi < allocCells;
-                        return (
-                          <span
-                            key={mi}
-                            title={`${n.name} 1GB Cell #${mi + 1}: ${isLocked ? "Job Locked" : isUsed ? "Live OS Used" : isAlloc ? "Allocated Free" : "Unallocated"}`}
-                            className={`flex h-5 w-6 items-center justify-center rounded text-[9px] font-bold tabular-nums transition-all duration-300 ${
-                              isLocked
-                                ? "animate-pulse bg-indigo-600 text-white"
-                                : isUsed
-                                  ? isDark ? "bg-cyan-500/35 text-cyan-200 border border-cyan-500/50" : "bg-cyan-100 text-cyan-900 border border-cyan-300"
-                                  : isAlloc
-                                    ? isDark ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35" : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                    : isDark ? "bg-zinc-800/80 text-zinc-500" : "bg-zinc-100 text-zinc-400"
-                            }`}
-                          >
-                            1G
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <span
+                    key={ci}
+                    className={`flex h-5 w-6 items-center justify-center rounded text-[9px] font-bold tabular-nums transition-all duration-300 ${
+                      locked
+                        ? "animate-pulse bg-indigo-600 text-white shadow-sm"
+                        : alloc
+                          ? isDark
+                            ? "border border-emerald-500/35 bg-emerald-500/20 text-emerald-300"
+                            : "border border-emerald-300 bg-emerald-50 text-emerald-800"
+                          : isDark
+                            ? "bg-zinc-800/80 text-zinc-500"
+                            : "bg-zinc-100 text-zinc-400"
+                    }`}
+                  >
+                    C{ci}
+                  </span>
+                );
+              })}
+              {Array.from({ length: gpuCountTotal }).map((_, gi) => {
+                const on = gi < gpuEnabledCount;
+                return (
+                  <span
+                    key={`g-${gi}`}
+                    className={`flex h-5 items-center justify-center rounded px-1.5 text-[9px] font-bold transition-all duration-300 ${
+                      on
+                        ? isDark
+                          ? "border border-amber-500/40 bg-amber-500/20 text-amber-300"
+                          : "border border-amber-300 bg-amber-50 text-amber-800"
+                        : isDark
+                          ? "bg-zinc-800 text-zinc-500"
+                          : "bg-zinc-100 text-zinc-400"
+                    }`}
+                  >
+                    G{gi}
+                  </span>
                 );
               })}
             </div>
           )}
-          <div className="mt-2.5 flex flex-wrap gap-3 text-[11px] opacity-80 tabular-nums">
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-indigo-500" />Job Locked: {grid.summary.locked_ram_gb} GB</span>
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-cyan-500" />OS Live Used: {usedRamGb} GB</span>
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-emerald-500" />Allocated Free: {grid.summary.free_ram_gb} GB</span>
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-zinc-400" />Unallocated: {unallocRamGb} GB</span>
+        </motion.div>
+
+        {/* Unified Combined Real Memory Cell Grid */}
+        <motion.div
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3 }}
+          className={`rounded-2xl border p-3.5 transition-colors duration-300 ${
+            isDark ? "border-zinc-800 bg-zinc-900/75" : "border-zinc-200 bg-white shadow-sm"
+          }`}
+        >
+          <div className="mb-2 flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1.5 font-semibold">
+              <HardDrive className="h-3.5 w-3.5 text-cyan-500" />
+              Combined Real Memory Grid ({grid.summary.total_ram_gb} GB)
+            </span>
+            <span className="opacity-70 tabular-nums">
+              Used {usedRamGb}G · Free {grid.summary.free_ram_gb}G
+            </span>
           </div>
-        </div>
+          {grid.summary.total_ram_gb <= 0 ? (
+            <div className="rounded-xl border border-dashed p-3 text-center text-xs opacity-50">No active memory in Grid.</div>
+          ) : (
+            <div className="flex flex-wrap gap-1">
+              {Array.from({ length: Math.max(1, Math.round(grid.summary.total_ram_gb)) }).map((_, mi) => {
+                const lockedCells = Math.round(grid.summary.locked_ram_gb);
+                const usedCells = Math.round(usedRamGb);
+                const allocCells = Math.round(grid.summary.allocated_ram_gb);
+                const isLocked = mi < lockedCells;
+                const isUsed = !isLocked && mi < Math.min(allocCells, lockedCells + usedCells);
+                const isAlloc = mi < allocCells;
+                return (
+                  <span
+                    key={mi}
+                    className={`flex h-5 w-6 items-center justify-center rounded text-[9px] font-bold tabular-nums transition-all duration-300 ${
+                      isLocked
+                        ? "animate-pulse bg-indigo-600 text-white"
+                        : isUsed
+                          ? isDark
+                            ? "border border-cyan-500/45 bg-cyan-500/25 text-cyan-200"
+                            : "border border-cyan-300 bg-cyan-100 text-cyan-900"
+                          : isAlloc
+                            ? isDark
+                              ? "border border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
+                              : "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                            : isDark
+                              ? "bg-zinc-800/80 text-zinc-500"
+                              : "bg-zinc-100 text-zinc-400"
+                    }`}
+                  >
+                    1G
+                  </span>
+                );
+              })}
+            </div>
+          )}
+          <div className="mt-2 flex flex-wrap gap-3 text-[10px] opacity-75 tabular-nums">
+            <span className="flex items-center gap-1"><span className="h-2 w-2 rounded bg-indigo-500" />Locked {grid.summary.locked_ram_gb}G</span>
+            <span className="flex items-center gap-1"><span className="h-2 w-2 rounded bg-cyan-500" />OS Used {usedRamGb}G</span>
+            <span className="flex items-center gap-1"><span className="h-2 w-2 rounded bg-emerald-500" />Free {grid.summary.free_ram_gb}G</span>
+            <span className="flex items-center gap-1"><span className="h-2 w-2 rounded bg-zinc-400" />Off {unallocRamGb}G</span>
+          </div>
+        </motion.div>
       </div>
 
       {/* Row 3: Live Telemetry Timeline */}
