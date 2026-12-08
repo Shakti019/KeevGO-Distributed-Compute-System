@@ -644,60 +644,34 @@ def _spawn_background_daemon(permanent: bool = True) -> int:
         install_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "KeevGO"
         install_dir.mkdir(parents=True, exist_ok=True)
 
-        # 1. Preferred: Launch via wscript.exe (pure Windows GUI subsystem — zero console, immune to CMD close)
-        if getattr(sys, "frozen", False):
-            vbs_path = install_dir / "launch_daemon.vbs"
-            vbs_path.write_text(
-                'Set WshShell = CreateObject("WScript.Shell")\n'
-                'WshShell.Run """" & WScript.Arguments(0) & """ daemon", 0, False\n',
-                encoding="utf-8",
-            )
-            if permanent:
-                try:
-                    import winreg
-                    with winreg.OpenKey(
-                        winreg.HKEY_CURRENT_USER,
-                        r"Software\Microsoft\Windows\CurrentVersion\Run",
-                        0,
-                        winreg.KEY_SET_VALUE,
-                    ) as rk:
-                        winreg.SetValueEx(
-                            rk,
-                            "KeevGODaemon",
-                            0,
-                            winreg.REG_SZ,
-                            f'wscript.exe "{vbs_path}" "{cmd[0]}"',
-                        )
-                except Exception:
-                    pass
-                # Also register Windows Task Scheduler ONSTART (admin) / ONLOGON (user) for boot persistence
-                task_cmd = f'wscript.exe "{vbs_path}" "{cmd[0]}"'
-                for sched in ("ONSTART", "ONLOGON"):
-                    try:
-                        r = subprocess.run(
-                            ["schtasks", "/Create", "/F", "/TN", "KeevGODaemon", "/SC", sched, "/TR", task_cmd]
-                            + (["/RU", "SYSTEM", "/RL", "HIGHEST"] if sched == "ONSTART" else []),
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            creationflags=CREATE_NO_WINDOW,
-                            timeout=5,
-                        )
-                        if r.returncode == 0:
-                            break
-                    except Exception:
-                        pass
+        # 1. Direct detached daemon launch (works even when Windows Script Host / wscript.exe is disabled)
+        if getattr(sys, "frozen", False) and permanent:
+            direct_cmd = f'"{cmd[0]}" daemon'
             try:
-                p_w = subprocess.Popen(
-                    ["wscript.exe", str(vbs_path), cmd[0]],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    stdin=subprocess.DEVNULL,
-                    close_fds=True,
-                    env=spawn_env,
-                )
-                return p_w.pid
+                import winreg
+                with winreg.OpenKey(
+                    winreg.HKEY_CURRENT_USER,
+                    r"Software\Microsoft\Windows\CurrentVersion\Run",
+                    0,
+                    winreg.KEY_SET_VALUE,
+                ) as rk:
+                    winreg.SetValueEx(rk, "KeevGODaemon", 0, winreg.REG_SZ, direct_cmd)
             except Exception:
                 pass
+            for sched in ("ONSTART", "ONLOGON"):
+                try:
+                    r = subprocess.run(
+                        ["schtasks", "/Create", "/F", "/TN", "KeevGODaemon", "/SC", sched, "/TR", direct_cmd]
+                        + (["/RU", "SYSTEM", "/RL", "HIGHEST"] if sched == "ONSTART" else []),
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=CREATE_NO_WINDOW,
+                        timeout=5,
+                    )
+                    if r.returncode == 0:
+                        break
+                except Exception:
+                    pass
 
         # 2. Fallback: Detached + Breakaway from CMD Job Object
         DETACHED_PROCESS = 0x00000008
@@ -823,6 +797,14 @@ def perform_zero_trace_uninstall(exit_after: bool = False) -> None:
 
 def run_daemon() -> int:
     import time
+    if os.name == "nt":
+        try:
+            import ctypes
+            hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+            if hwnd:
+                ctypes.windll.user32.ShowWindow(hwnd, 0)
+        except Exception:
+            pass
     from vps.instance_lock import acquire_single_instance
     acquire_single_instance("daemon", replace=True)
     log_path = default_bundle_dir() / "daemon.log"
