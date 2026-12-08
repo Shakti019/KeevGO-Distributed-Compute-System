@@ -75,6 +75,66 @@ def _fetch_json(url: str, method: str = "GET", body: dict | None = None) -> dict
         return json.loads(resp.read().decode("utf-8"))
 
 
+_KEEP_AWAKE_ACTIVE = False
+
+
+def get_primary_mac() -> str:
+    try:
+        mac = uuid.getnode()
+        if (mac >> 40) & 1:
+            return ""
+        return ":".join(f"{(mac >> i) & 0xFF:02X}" for i in range(40, -1, -8))
+    except Exception:
+        return ""
+
+
+def is_screen_locked() -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        u32 = ctypes.windll.user32
+        h = u32.OpenInputDesktop(0, False, 0x0100)
+        if not h:
+            return True
+        u32.CloseDesktop(h)
+        return False
+    except Exception:
+        return False
+
+
+def set_keep_awake(enabled: bool) -> bool:
+    global _KEEP_AWAKE_ACTIVE
+    _KEEP_AWAKE_ACTIVE = bool(enabled)
+    if os.name != "nt":
+        return _KEEP_AWAKE_ACTIVE
+    try:
+        import ctypes
+        ES_CONTINUOUS = 0x80000000
+        ES_SYSTEM_REQUIRED = 0x00000001
+        flags = (ES_CONTINUOUS | ES_SYSTEM_REQUIRED) if _KEEP_AWAKE_ACTIVE else ES_CONTINUOUS
+        ctypes.windll.kernel32.SetThreadExecutionState(flags)
+    except Exception:
+        pass
+    return _KEEP_AWAKE_ACTIVE
+
+
+def send_wol_magic_packet(mac_addr: str) -> bool:
+    import socket
+    clean = "".join(c for c in mac_addr if c in "0123456789abcdefABCDEF")
+    if len(clean) != 12:
+        return False
+    pkt = b"\xff" * 6 + bytes.fromhex(clean) * 16
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            s.sendto(pkt, ("255.255.255.255", 9))
+            s.sendto(pkt, ("255.255.255.255", 7))
+        return True
+    except Exception:
+        return False
+
+
 def compute_reconnect_delay(attempt: int) -> float:
     """Exponential backoff with random jitter (2s..30s) to avoid 2000-node thundering herds."""
     import random
@@ -133,6 +193,9 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                     "name": platform.node(),
                     "os": platform.system(),
                     "arch": platform.machine(),
+                    "mac_addr": get_primary_mac(),
+                    "screen_locked": is_screen_locked(),
+                    "keep_awake": _KEEP_AWAKE_ACTIVE,
                     "gpu_count": len(snap.get("gpus") or []),
                     "capabilities": {
                         **(snap.get("capabilities") or {}),
@@ -230,6 +293,53 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
                             await ws.send(json.dumps(res_payload))
                         perform_zero_trace_uninstall(exit_after=True)
                         return
+                    elif req.action == "scanner.ping":
+                        import time as _t
+                        sent_ts = int(req.arguments.get("ts") or 0)
+                        now_ms = int(_t.time() * 1000)
+                        lat = max(0, now_ms - sent_ts) if sent_ts > 0 else 0
+                        cpu_pct, ram_pct = 0.0, 0.0
+                        try:
+                            import psutil  # type: ignore
+                            cpu_pct = float(psutil.cpu_percent(interval=None))
+                            ram_pct = float(psutil.virtual_memory().percent)
+                        except Exception:
+                            pass
+                        await batch_sender.send({
+                            "type": "scanner_pong",
+                            "node_id": node_id,
+                            "name": platform.node(),
+                            "os": platform.system(),
+                            "mac_addr": get_primary_mac(),
+                            "screen_locked": is_screen_locked(),
+                            "keep_awake": _KEEP_AWAKE_ACTIVE,
+                            "cpu_pct": cpu_pct,
+                            "ram_pct": ram_pct,
+                            "latency_ms": lat,
+                        })
+                        return
+                    elif req.action == "scanner.wol":
+                        ok_wol = await asyncio.to_thread(send_wol_magic_packet, str(req.arguments.get("mac_addr") or ""))
+                        res_payload = {
+                            "type": "task_response",
+                            "node_id": node_id,
+                            "task_id": req.task_id,
+                            "action": req.action,
+                            "status": "accepted" if ok_wol else "rejected",
+                            "stdout": json.dumps({"wol_sent": ok_wol, "target": req.arguments.get("target_node_id")}),
+                            "stderr": "",
+                        }
+                    elif req.action == "scanner.keep_awake":
+                        state_ka = set_keep_awake(bool(req.arguments.get("enabled", True)))
+                        res_payload = {
+                            "type": "task_response",
+                            "node_id": node_id,
+                            "task_id": req.task_id,
+                            "action": req.action,
+                            "status": "accepted",
+                            "stdout": json.dumps({"keep_awake": state_ka}),
+                            "stderr": "",
+                        }
                     elif req.action == "hardware.snapshot":
                         res_obj = await asyncio.to_thread(collect_hardware_snapshot, ws_dir)
                         res_payload = {

@@ -1,6 +1,30 @@
 export type ThemeMode = "light" | "dark";
 
-export type WorkspaceTab = "fleet" | "grid" | "studio" | "screen" | "models";
+export type WorkspaceTab = "fleet" | "scanner" | "grid" | "studio" | "screen" | "models";
+
+export interface ScannerDevice {
+  node_id: string;
+  name: string;
+  os: string;
+  mac_addr: string;
+  stage: "online" | "locked" | "pending" | "sleeping" | "offline";
+  dot: "green" | "orange" | "red";
+  connected: boolean;
+  approved: boolean;
+  screen_locked: boolean;
+  keep_awake: boolean;
+  cpu_pct: number;
+  ram_pct: number;
+  latency_ms: number;
+  last_seen: number;
+}
+
+export interface ScannerState {
+  channel_id: string;
+  counts: { total: number; online: number; locked: number; pending: number; offline: number };
+  devices: ScannerDevice[];
+  ts: number;
+}
 
 export interface GridNodeAllocation {
   node_id: string;

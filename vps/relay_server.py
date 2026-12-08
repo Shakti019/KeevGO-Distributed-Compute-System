@@ -38,6 +38,8 @@ def _resolve_state_file() -> Path:
 _STATE_FILE = _resolve_state_file()
 _PENDING_REQUESTS: Dict[str, Dict[str, Dict[str, Any]]] = {}
 _APPROVED_NODES: Dict[str, Dict[str, Dict[str, Any]]] = {}
+_SCANNER_DEVICES: Dict[str, Dict[str, Dict[str, Any]]] = {}
+_LAST_SCAN_AT: Dict[str, float] = {}
 
 
 def _load_relay_state() -> None:
@@ -48,6 +50,7 @@ def _load_relay_state() -> None:
             data = json.loads(src.read_text(encoding="utf-8"))
             _PENDING_REQUESTS.update(data.get("pending") or {})
             _APPROVED_NODES.update(data.get("approved") or {})
+            _SCANNER_DEVICES.update(data.get("scanner") or {})
         except Exception:
             pass
     if _gw.config.has_db_url:
@@ -55,6 +58,9 @@ def _load_relay_state() -> None:
             db_approved = _gw.load_approved_nodes()
             for ch, nodes in db_approved.items():
                 _APPROVED_NODES.setdefault(ch, {}).update(nodes)
+            db_scan = _gw.load_scanner_devices()
+            for ch, nodes in db_scan.items():
+                _SCANNER_DEVICES.setdefault(ch, {}).update(nodes)
         except Exception:
             pass
 
@@ -63,12 +69,82 @@ def _save_relay_state() -> None:
     try:
         tmp = _STATE_FILE.with_suffix(".json.tmp")
         tmp.write_text(
-            json.dumps({"pending": _PENDING_REQUESTS, "approved": _APPROVED_NODES}, indent=2),
+            json.dumps(
+                {"pending": _PENDING_REQUESTS, "approved": _APPROVED_NODES, "scanner": _SCANNER_DEVICES},
+                indent=2,
+            ),
             encoding="utf-8",
         )
         os.replace(tmp, _STATE_FILE)
     except Exception:
         pass
+
+
+def build_scanner_snapshot(channel_id: str) -> Dict[str, Any]:
+    """Build coalesced scanner fleet status across online, locked, pending, and offline nodes."""
+    now = int(time.time())
+    workers = _WORKERS.get(channel_id, {})
+    pending = _PENDING_REQUESTS.get(channel_id, {})
+    approved = _APPROVED_NODES.get(channel_id, {})
+    known = _SCANNER_DEVICES.get(channel_id, {})
+
+    all_ids = set(known.keys()) | set(workers.keys()) | set(pending.keys()) | set(approved.keys())
+    devices = []
+    counts = {"total": 0, "online": 0, "locked": 0, "pending": 0, "offline": 0}
+
+    for nid in sorted(all_ids):
+        rec = dict(known.get(nid) or approved.get(nid) or pending.get(nid) or {"node_id": nid, "name": nid, "os": "Windows"})
+        is_connected = nid in workers
+        is_pending = nid in pending
+        is_approved = nid in approved
+        screen_locked = bool(rec.get("screen_locked", False))
+        last_seen = int(rec.get("last_seen") or rec.get("approved_at") or 0)
+
+        if is_connected:
+            if is_pending and not is_approved:
+                stage = "pending"
+                dot = "orange"
+                counts["pending"] += 1
+            elif screen_locked:
+                stage = "locked"
+                dot = "orange"
+                counts["locked"] += 1
+            else:
+                stage = "online"
+                dot = "green"
+                counts["online"] += 1
+        elif is_pending:
+            stage = "pending"
+            dot = "orange"
+            counts["pending"] += 1
+        elif last_seen > 0 and (now - last_seen) < 300:
+            stage = "sleeping"
+            dot = "orange"
+            counts["locked"] += 1
+        else:
+            stage = "offline"
+            dot = "red"
+            counts["offline"] += 1
+
+        counts["total"] += 1
+        devices.append({
+            "node_id": nid,
+            "name": str(rec.get("name") or nid),
+            "os": str(rec.get("os") or "Windows"),
+            "mac_addr": str(rec.get("mac_addr") or ""),
+            "stage": stage,
+            "dot": dot,
+            "connected": is_connected,
+            "approved": is_approved,
+            "screen_locked": screen_locked,
+            "keep_awake": bool(rec.get("keep_awake", False)),
+            "cpu_pct": float(rec.get("cpu_pct") or 0.0),
+            "ram_pct": float(rec.get("ram_pct") or 0.0),
+            "latency_ms": int(rec.get("latency_ms") or 0),
+            "last_seen": last_seen,
+        })
+
+    return {"type": "scanner_state", "channel_id": channel_id, "counts": counts, "devices": devices, "ts": now}
 
 
 _load_relay_state()
@@ -102,6 +178,30 @@ def health() -> Dict[str, Any]:
         "workers": sum(len(v) for v in _WORKERS.values()),
         "db_connected": _gw.config.has_db_url,
     }
+
+
+@app.get("/api/scanner/fleet/{channel_id}")
+def get_scanner_fleet(channel_id: str) -> Dict[str, Any]:
+    return build_scanner_snapshot(channel_id)
+
+
+@app.post("/api/scanner/broadcast/{channel_id}")
+async def broadcast_scanner_ping(channel_id: str) -> Dict[str, Any]:
+    now = time.monotonic()
+    last = _LAST_SCAN_AT.get(channel_id, 0.0)
+    pinged = 0
+    if (now - last) >= 3.0:
+        _LAST_SCAN_AT[channel_id] = now
+        ping_pkt = json.dumps({"type": "task_request", "task_id": f"scan-{int(now)}", "action": "scanner.ping", "arguments": {"ts": int(time.time() * 1000)}})
+        for nid, w_ws in list(_WORKERS.get(channel_id, {}).items()):
+            try:
+                await w_ws.send_text(ping_pkt)
+                pinged += 1
+            except Exception:
+                _WORKERS.get(channel_id, {}).pop(nid, None)
+    snap = build_scanner_snapshot(channel_id)
+    snap["pinged"] = pinged
+    return snap
 
 
 @app.get("/api/resolve-user/{handle}")
@@ -333,6 +433,37 @@ async def ws_master(websocket: WebSocket, channel_id: str) -> None:
             target_id = str(msg.get("node_id") or "")
             workers = _WORKERS.get(channel_id, {})
 
+            if mtype == "scanner_scan":
+                now_m = time.monotonic()
+                if (now_m - _LAST_SCAN_AT.get(channel_id, 0.0)) >= 3.0:
+                    _LAST_SCAN_AT[channel_id] = now_m
+                    ping_pkt = json.dumps({"type": "task_request", "task_id": f"scan-{int(now_m)}", "action": "scanner.ping", "arguments": {"ts": int(time.time() * 1000)}})
+                    for nid, w_ws in list(workers.items()):
+                        try:
+                            await w_ws.send_text(ping_pkt)
+                        except Exception:
+                            workers.pop(nid, None)
+                await websocket.send_text(json.dumps(build_scanner_snapshot(channel_id)))
+                continue
+
+            if mtype == "scanner_wake" and target_id:
+                mac = str(msg.get("mac_addr") or (_SCANNER_DEVICES.get(channel_id, {}).get(target_id) or {}).get("mac_addr") or "")
+                if mac:
+                    wol_pkt = json.dumps({"type": "task_request", "task_id": f"wol-{int(time.time())}", "action": "scanner.wol", "arguments": {"mac_addr": mac, "target_node_id": target_id}})
+                    for nid, w_ws in list(workers.items()):
+                        if nid != target_id:
+                            try:
+                                await w_ws.send_text(wol_pkt)
+                            except Exception:
+                                pass
+                if target_id in workers:
+                    try:
+                        await workers[target_id].send_text(json.dumps({"type": "task_request", "task_id": f"ping-{int(time.time())}", "action": "scanner.ping", "arguments": {"ts": int(time.time() * 1000)}}))
+                    except Exception:
+                        pass
+                await websocket.send_text(json.dumps(build_scanner_snapshot(channel_id)))
+                continue
+
             if mtype == "join_approved" and target_id:
                 pending_item = _PENDING_REQUESTS.get(channel_id, {}).pop(target_id, None) or {}
                 approved_meta = {
@@ -410,7 +541,43 @@ async def ws_worker(websocket: WebSocket, channel_id: str, node_id: str = "") ->
             msg = json.loads(raw)
             mtype = msg.get("type")
 
+            if mtype == "scanner_pong":
+                now_ts = int(time.time())
+                rec = _SCANNER_DEVICES.setdefault(channel_id, {}).setdefault(nid, {"node_id": nid})
+                rec.update({
+                    "node_id": nid,
+                    "name": str(msg.get("name") or rec.get("name") or nid),
+                    "os": str(msg.get("os") or rec.get("os") or "Windows"),
+                    "mac_addr": str(msg.get("mac_addr") or rec.get("mac_addr") or ""),
+                    "screen_locked": bool(msg.get("screen_locked", False)),
+                    "keep_awake": bool(msg.get("keep_awake", False)),
+                    "cpu_pct": float(msg.get("cpu_pct") or 0.0),
+                    "ram_pct": float(msg.get("ram_pct") or 0.0),
+                    "latency_ms": int(msg.get("latency_ms") or 0),
+                    "stage": "locked" if msg.get("screen_locked") else "online",
+                    "last_seen": now_ts,
+                })
+                if _gw.config.has_db_url:
+                    try:
+                        import asyncio
+                        asyncio.create_task(asyncio.to_thread(_gw.upsert_scanner_device, channel_id, nid, dict(rec)))
+                    except Exception:
+                        pass
+                continue
+
             if mtype in ("worker_join_request", "worker_hello"):
+                now_ts = int(time.time())
+                scan_rec = _SCANNER_DEVICES.setdefault(channel_id, {}).setdefault(nid, {"node_id": nid})
+                scan_rec.update({
+                    "node_id": nid,
+                    "name": str(msg.get("name") or nid),
+                    "os": str(msg.get("os") or "linux"),
+                    "mac_addr": str(msg.get("mac_addr") or scan_rec.get("mac_addr") or ""),
+                    "screen_locked": bool(msg.get("screen_locked", False)),
+                    "keep_awake": bool(msg.get("keep_awake", False)),
+                    "stage": "online",
+                    "last_seen": now_ts,
+                })
                 is_approved = nid in _APPROVED_NODES.get(channel_id, {})
                 if is_approved:
                     # Persistent approval cache: auto-approve & announce online immediately

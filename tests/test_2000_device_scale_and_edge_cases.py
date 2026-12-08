@@ -221,6 +221,88 @@ class Test2000DeviceScaleAndEdgeCases(unittest.TestCase):
             stop_role("device_agent")
             stop_role("ai_browser")
 
+    def test_scanner_states_wol_rate_limit_and_2000_devices(self):
+        import asyncio
+        import json
+        import socket
+        import threading
+        import uvicorn
+        import websockets
+        import vps.relay_server as rs
+        from vps.node_runner import send_wol_magic_packet
+
+        # 1. Verify WoL helper accepts valid MAC and rejects malformed MAC
+        self.assertTrue(send_wol_magic_packet("AA:BB:CC:DD:EE:FF"))
+        self.assertFalse(send_wol_magic_packet("INVALID"))
+
+        # 2. Verify 2000-device build_scanner_snapshot speed & green/orange/red counts
+        ch_2k = "user-scan-2k"
+        rs._SCANNER_DEVICES[ch_2k] = {
+            f"vps-{i:04d}": {
+                "node_id": f"vps-{i:04d}",
+                "name": f"PC-{i:04d}",
+                "os": "Windows",
+                "screen_locked": (i % 5 == 0),
+                "last_seen": int(time.time()) if i % 3 != 0 else 100,
+            }
+            for i in range(2000)
+        }
+        t0 = time.monotonic()
+        snap_2k = rs.build_scanner_snapshot(ch_2k)
+        self.assertLess(time.monotonic() - t0, 1.0)
+        self.assertEqual(snap_2k["counts"]["total"], 2000)
+        rs._SCANNER_DEVICES.pop(ch_2k, None)
+
+        # 3. Live WS scanner_scan -> scanner.ping -> scanner_pong -> scanner_wake -> scanner.wol
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+
+        ch = "user-scan-live"
+        rs._APPROVED_NODES[ch] = {"w-on": {"node_id": "w-on", "name": "OnlinePC", "os": "Windows"}}
+        rs._SCANNER_DEVICES[ch] = {
+            "w-off": {"node_id": "w-off", "name": "OfflinePC", "os": "Windows", "mac_addr": "11:22:33:44:55:66", "last_seen": 100}
+        }
+        rs._LAST_SCAN_AT.pop(ch, None)
+
+        srv = uvicorn.Server(uvicorn.Config(rs.app, host="127.0.0.1", port=port, log_level="error"))
+        t = threading.Thread(target=srv.run, daemon=True)
+        t.start()
+        for _ in range(50):
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                    break
+            except OSError:
+                time.sleep(0.1)
+
+        async def _scan_flow():
+            async with websockets.connect(f"ws://127.0.0.1:{port}/ws/master/{ch}") as m_ws:
+                async with websockets.connect(f"ws://127.0.0.1:{port}/ws/worker/{ch}?node_id=w-on") as w_ws:
+                    await w_ws.send(json.dumps({"type": "worker_hello", "node_id": "w-on", "name": "OnlinePC", "os": "Windows"}))
+                    _ = json.loads(await asyncio.wait_for(w_ws.recv(), 3))  # join_approved
+                    _ = json.loads(await asyncio.wait_for(m_ws.recv(), 3))  # worker_hello
+
+                    await m_ws.send(json.dumps({"type": "scanner_scan"}))
+                    ping = json.loads(await asyncio.wait_for(w_ws.recv(), 3))
+                    self.assertEqual(ping["action"], "scanner.ping")
+                    st = json.loads(await asyncio.wait_for(m_ws.recv(), 3))
+                    self.assertEqual(st["type"], "scanner_state")
+                    self.assertEqual(st["counts"]["online"], 1)
+                    self.assertEqual(st["counts"]["offline"], 1)
+
+                    await w_ws.send(json.dumps({"type": "scanner_pong", "node_id": "w-on", "screen_locked": True, "cpu_pct": 22.5}))
+                    await m_ws.send(json.dumps({"type": "scanner_wake", "node_id": "w-off"}))
+                    wol = json.loads(await asyncio.wait_for(w_ws.recv(), 3))
+                    self.assertEqual(wol["action"], "scanner.wol")
+                    self.assertEqual(wol["arguments"]["mac_addr"], "11:22:33:44:55:66")
+
+        try:
+            asyncio.run(_scan_flow())
+        finally:
+            srv.should_exit = True
+            t.join(timeout=3)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -26,6 +26,7 @@ class WebBridgeAdapter(QObject):
     hardware_snapshot_json = pyqtSignal(str)
     hardware_control_json = pyqtSignal(str)
     grid_state_json = pyqtSignal(str)
+    scanner_state_json = pyqtSignal(str)
     auth_state_json = pyqtSignal(str)
     open_auth_dialog = pyqtSignal(str)
     auth_completed = pyqtSignal()
@@ -84,6 +85,7 @@ class WebBridgeAdapter(QObject):
             on_nodes_changed=lambda: self._relay_state_dirty.emit(),
             on_task_response=lambda resp: self._relay_task_received.emit(resp),
             on_log=lambda lvl, msg: self._handle_log_emitted(lvl, msg),
+            on_scanner_state=lambda st: self.scanner_state_json.emit(json.dumps(st)),
         )
         self.bridge._global_relay = self.global_relay
         self.compute_grid = ComputeGridManager(
@@ -461,6 +463,18 @@ class WebBridgeAdapter(QObject):
             self.bridge.stop_app(target, "ai_browser")
         except Exception as exc:
             self._handle_log_emitted("ERROR", f"close_ai_browser failed: {exc}")
+
+    @pyqtSlot()
+    def trigger_scanner_scan(self):
+        self.global_relay.request_scanner_scan()
+
+    @pyqtSlot(str, str)
+    def wake_scanner_device(self, node_id: str, mac_addr: str = ""):
+        self.global_relay.send_scanner_wake(node_id, mac_addr)
+
+    @pyqtSlot(str, bool)
+    def set_keep_awake(self, node_id: str, enabled: bool):
+        self._dispatch_task_any(node_id, "scanner.keep_awake", {"enabled": bool(enabled)})
 
     @pyqtSlot(str, str)
     def open_terminal(self, node_id: str, addr: str):

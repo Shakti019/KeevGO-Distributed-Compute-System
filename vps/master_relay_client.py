@@ -21,10 +21,12 @@ class MasterRelayClient:
         on_nodes_changed: Callable[[], None],
         on_task_response: Callable[[Dict[str, Any]], None],
         on_log: Callable[[str, str], None],
+        on_scanner_state: Optional[Callable[[Dict[str, Any]], None]] = None,
     ):
         self._on_nodes_changed = on_nodes_changed
         self._on_task_response = on_task_response
         self._on_log = on_log
+        self._on_scanner_state = on_scanner_state
         self._lock = threading.Lock()
         self._active_nodes: Dict[str, Dict[str, Any]] = {}
         self._pending_nodes: Dict[str, Dict[str, Any]] = {}
@@ -147,6 +149,12 @@ class MasterRelayClient:
         })
         return tid
 
+    def request_scanner_scan(self) -> None:
+        self._send_json({"type": "scanner_scan"})
+
+    def send_scanner_wake(self, node_id: str, mac_addr: str = "") -> None:
+        self._send_json({"type": "scanner_wake", "node_id": node_id, "mac_addr": mac_addr})
+
     def _send_json(self, payload: Dict[str, Any]) -> None:
         if self._loop and self._ws:
             try:
@@ -221,6 +229,8 @@ class MasterRelayClient:
                                 self._on_nodes_changed()
                             elif mtype == "task_response":
                                 self._on_task_response(msg)
+                            elif mtype == "scanner_state" and self._on_scanner_state is not None:
+                                self._on_scanner_state(msg)
             except Exception as exc:
                 self._ws = None
                 self._on_log("WARN", f"Global Gateway Relay reconnecting ({exc})")

@@ -424,6 +424,94 @@ class SupabaseGateway:
                     }
         return out
 
+    def _ensure_scanner_table(self, cur) -> None:
+        cur.execute(
+            """
+            create table if not exists public.relay_scanner_devices (
+                channel_id text not null,
+                device_id text not null,
+                hostname text not null default '',
+                os text not null default 'Windows',
+                mac_addr text not null default '',
+                screen_locked boolean not null default false,
+                keep_awake boolean not null default false,
+                stage text not null default 'offline',
+                cpu_pct double precision not null default 0,
+                ram_pct double precision not null default 0,
+                last_seen bigint not null default 0,
+                primary key (channel_id, device_id)
+            );
+            """
+        )
+
+    def upsert_scanner_device(self, channel_id: str, device_id: str, meta: Dict[str, Any]) -> None:
+        if not self.config.has_db_url or not channel_id or not device_id:
+            return
+        with self.connect_pg() as conn:
+            with conn.cursor() as cur:
+                self._ensure_scanner_table(cur)
+                cur.execute(
+                    """
+                    insert into public.relay_scanner_devices
+                        (channel_id, device_id, hostname, os, mac_addr, screen_locked, keep_awake, stage, cpu_pct, ram_pct, last_seen)
+                    values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    on conflict (channel_id, device_id) do update
+                      set hostname = excluded.hostname,
+                          os = excluded.os,
+                          mac_addr = case when excluded.mac_addr <> '' then excluded.mac_addr else public.relay_scanner_devices.mac_addr end,
+                          screen_locked = excluded.screen_locked,
+                          keep_awake = excluded.keep_awake,
+                          stage = excluded.stage,
+                          cpu_pct = excluded.cpu_pct,
+                          ram_pct = excluded.ram_pct,
+                          last_seen = excluded.last_seen;
+                    """,
+                    (
+                        channel_id,
+                        device_id,
+                        str(meta.get("name") or meta.get("hostname") or device_id),
+                        str(meta.get("os") or "Windows"),
+                        str(meta.get("mac_addr") or ""),
+                        bool(meta.get("screen_locked", False)),
+                        bool(meta.get("keep_awake", False)),
+                        str(meta.get("stage") or "online"),
+                        float(meta.get("cpu_pct") or 0.0),
+                        float(meta.get("ram_pct") or 0.0),
+                        int(meta.get("last_seen") or 0),
+                    ),
+                )
+
+    def load_scanner_devices(self, channel_id: Optional[str] = None) -> Dict[str, Dict[str, Dict[str, Any]]]:
+        out: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        if not self.config.has_db_url:
+            return out
+        with self.connect_pg() as conn:
+            with conn.cursor() as cur:
+                self._ensure_scanner_table(cur)
+                if channel_id:
+                    cur.execute(
+                        "select channel_id, device_id, hostname, os, mac_addr, screen_locked, keep_awake, stage, cpu_pct, ram_pct, last_seen from public.relay_scanner_devices where channel_id = %s;",
+                        (channel_id,),
+                    )
+                else:
+                    cur.execute(
+                        "select channel_id, device_id, hostname, os, mac_addr, screen_locked, keep_awake, stage, cpu_pct, ram_pct, last_seen from public.relay_scanner_devices;"
+                    )
+                for ch, did, host, os_name, mac, locked, awake, stage, cpu, ram, ls in cur.fetchall():
+                    out.setdefault(str(ch), {})[str(did)] = {
+                        "node_id": str(did),
+                        "name": str(host or did),
+                        "os": str(os_name or "Windows"),
+                        "mac_addr": str(mac or ""),
+                        "screen_locked": bool(locked),
+                        "keep_awake": bool(awake),
+                        "stage": str(stage or "offline"),
+                        "cpu_pct": float(cpu or 0.0),
+                        "ram_pct": float(ram or 0.0),
+                        "last_seen": int(ls or 0),
+                    }
+        return out
+
     def list_global_devices(self, owner_user_id: Optional[str] = None) -> list[Dict[str, Any]]:
         if not self.config.has_db_url:
             return []

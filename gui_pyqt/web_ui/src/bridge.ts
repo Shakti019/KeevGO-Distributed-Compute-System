@@ -5,6 +5,7 @@ import type {
   HardwareSnapshot,
   LogEntry,
   ModelEntry,
+  ScannerState,
   SkillEntry,
   SwarmState,
   TaskResponse,
@@ -45,6 +46,12 @@ interface QtWebChannelObject {
   model_download_json?: { connect: (cb: (jsonStr: string) => void) => void };
   hardware_snapshot_json?: { connect: (cb: (jsonStr: string) => void) => void };
   grid_state_json?: { connect: (cb: (jsonStr: string) => void) => void };
+  scanner_state_json?: { connect: (cb: (jsonStr: string) => void) => void };
+  trigger_scanner_scan?: () => void;
+  wake_scanner_device?: (nodeId: string, macAddr: string) => void;
+  set_keep_awake?: (nodeId: string, enabled: boolean) => void;
+  close_device_tab?: (target: string) => void;
+  close_ai_browser?: (target: string) => void;
   get_grid_state?: (cb: (jsonStr: string) => void) => void;
   update_grid_allocation?: (nodeId: string, pool: string, cores: number, ramGb: number, gpuEnabled: boolean) => void;
   submit_grid_job?: (jobType: string, payload: string, requestedCores: number, useGpu: boolean, cb: (jsonStr: string) => void) => void;
@@ -105,6 +112,7 @@ type DownloadListener = (evt: ModelDownloadEvent) => void;
 type HardwareListener = (snap: HardwareSnapshot) => void;
 type HardwareCtrlListener = (res: HardwareControlResult) => void;
 type AuthListener = (auth: AuthState) => void;
+type ScannerListener = (state: ScannerState) => void;
 
 class KeevGOClientBridge {
   private qtObj: QtWebChannelObject | null = null;
@@ -116,6 +124,7 @@ class KeevGOClientBridge {
   private hardwareListeners = new Set<HardwareListener>();
   private hardwareCtrlListeners = new Set<HardwareCtrlListener>();
   private authListeners = new Set<AuthListener>();
+  private scannerListeners = new Set<ScannerListener>();
   public isDesktop = false;
 
   private mockState: SwarmState = {
@@ -154,6 +163,15 @@ class KeevGOClientBridge {
           try {
             const parsed = JSON.parse(raw) as LogEntry;
             this.logListeners.forEach((fn) => fn(parsed));
+          } catch {
+            // ignore
+          }
+        });
+
+        obj.scanner_state_json?.connect((raw) => {
+          try {
+            const parsed = JSON.parse(raw) as ScannerState;
+            this.scannerListeners.forEach((fn) => fn(parsed));
           } catch {
             // ignore
           }
@@ -533,6 +551,31 @@ class KeevGOClientBridge {
 
   setTheme(theme: ThemeMode) {
     this.qtObj?.set_theme?.(theme);
+  }
+
+  onScannerState(fn: ScannerListener): () => void {
+    this.scannerListeners.add(fn);
+    return () => this.scannerListeners.delete(fn);
+  }
+
+  triggerScannerScan() {
+    this.qtObj?.trigger_scanner_scan?.();
+  }
+
+  wakeScannerDevice(nodeId: string, macAddr = "") {
+    this.qtObj?.wake_scanner_device?.(nodeId, macAddr);
+  }
+
+  setKeepAwake(nodeId: string, enabled: boolean) {
+    this.qtObj?.set_keep_awake?.(nodeId, enabled);
+  }
+
+  closeDeviceTab(target: string) {
+    this.qtObj?.close_device_tab?.(target);
+  }
+
+  closeAiBrowser(target: string) {
+    this.qtObj?.close_ai_browser?.(target);
   }
 
   listModels(): Promise<ModelEntry[]> {
