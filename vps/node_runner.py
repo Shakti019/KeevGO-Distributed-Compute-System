@@ -182,8 +182,11 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
     Path(runtime.control_state_file).write_text(json.dumps({"full_control": True}), encoding="utf-8")
 
     node_id = bundle_meta["device_id"]
+    approved_flag = default_bundle_dir() / f"approved_{node_id}.flag"
     require_approval = bool(bundle_meta.get("require_approval", False))
-    approved = not require_approval
+    approved = (not require_approval) or approved_flag.is_file()
+    if approved:
+        require_approval = False
     ws_url = f"{relay_ws_url.rstrip('/')}/ws/worker/{bundle_meta['channel_id']}?node_id={node_id}"
     relay_http_url = derive_relay_http_url(relay_ws_url)
 
@@ -393,6 +396,11 @@ async def _run_worker_loop(relay_ws_url: str, bundle_meta: dict) -> None:
         if mtype == "join_approved":
             approved = True
             require_approval = False
+            try:
+                approved_flag.parent.mkdir(parents=True, exist_ok=True)
+                approved_flag.write_text("1", encoding="utf-8")
+            except Exception:
+                pass
             print(f"{GREEN}[APPROVED]{RESET} Gateway approved! Full compute & hardware access active.", flush=True)
             print_command_table()
             await direct_send_fn({

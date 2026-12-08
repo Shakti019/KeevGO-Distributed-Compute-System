@@ -308,6 +308,10 @@ async def http_worker_sync(channel_id: str, node_id: str, request: Request) -> D
                     pass
             continue
 
+        if mtype == "task_response" and msg.get("stderr") == "Device pending Gateway approval.":
+            if node_id in _APPROVED_NODES.get(channel_id, {}):
+                direct_replies.append(json.dumps({"type": "join_approved", "node_id": node_id}))
+
         raw_fwd = json.dumps(msg)
         for m_ws in list(_MASTERS.get(channel_id, set())):
             try:
@@ -661,6 +665,24 @@ async def ws_master(websocket: WebSocket, channel_id: str) -> None:
                 routed = False
                 try:
                     inner_msgs = decode_tunnel_frame(raw)
+                    for im in inner_msgs:
+                        im_type = im.get("type")
+                        im_tid = str(im.get("node_id") or "")
+                        if im_type == "join_approved" and im_tid:
+                            pending_item = _PENDING_REQUESTS.get(channel_id, {}).pop(im_tid, None) or {}
+                            approved_meta = {
+                                "node_id": im_tid,
+                                "name": pending_item.get("name", im_tid),
+                                "os": pending_item.get("os", "linux"),
+                                "capabilities": pending_item.get("capabilities") or {},
+                                "approved_at": int(time.time()),
+                            }
+                            _APPROVED_NODES.setdefault(channel_id, {})[im_tid] = approved_meta
+                            _save_relay_state()
+                        elif im_type == "join_rejected" and im_tid:
+                            _PENDING_REQUESTS.get(channel_id, {}).pop(im_tid, None)
+                            _APPROVED_NODES.get(channel_id, {}).pop(im_tid, None)
+                            _save_relay_state()
                     target_ids = {str(m.get("node_id") or "") for m in inner_msgs if m.get("node_id")}
                     if len(target_ids) == 1:
                         tid = next(iter(target_ids))
@@ -840,6 +862,13 @@ async def ws_worker(websocket: WebSocket, channel_id: str, node_id: str = "") ->
                     except Exception:
                         pass
                 continue
+
+            if mtype == "task_response" and msg.get("stderr") == "Device pending Gateway approval.":
+                if nid in _APPROVED_NODES.get(channel_id, {}):
+                    try:
+                        await websocket.send_text(json.dumps({"type": "join_approved", "node_id": nid}))
+                    except Exception:
+                        pass
 
             for m_ws in list(_MASTERS.get(channel_id, set())):
                 try:
