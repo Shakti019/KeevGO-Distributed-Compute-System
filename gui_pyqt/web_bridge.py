@@ -349,7 +349,7 @@ class WebBridgeAdapter(QObject):
             "relay_url": base,
             "connect_cmd": f"keevgo connect --username {username}",
             "linux_cmd": f"curl -sL {base}/connect/{username} | python3 -",
-            "windows_cmd": f"curl -sL {base}/dl/keevgo.exe -o %TEMP%\\keevgo.exe && %TEMP%\\keevgo.exe connect --username {username}",
+            "windows_cmd": f'powershell -NoProfile -ExecutionPolicy Bypass -Command "(New-Object Net.WebClient).DownloadString(\'{base}/ps-connect/{username}\') | iex"',
             "cli_cmd": f"keevgo join {code} --relay {base}",
         })
 
