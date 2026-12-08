@@ -430,6 +430,8 @@ class ParallelComputePipeline(BaseComputePipeline):
             tmp_dir = os.path.join(task_dir, ".tmp")
             os.makedirs(tmp_dir, exist_ok=True)
             env = os.environ.copy()
+            env.pop("_MEIPASS2", None)
+            env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
             env["SHAC_TASK_ID"] = task.task_id
             env["SHAC_STEP_ID"] = str(args.get("step_id", ""))
             env["SHAC_PORT"] = str(self._allocate_free_port())
@@ -451,9 +453,24 @@ class ParallelComputePipeline(BaseComputePipeline):
                     ram_limit_gb=float(args.get("ram_limit_gb") or 0.0),
                 )
                 result = "python code executed OK" if rc == 0 else f"python exit code: {rc}"
+                if rc != 0:
+                    return TaskResult(
+                        task_id=task.task_id,
+                        action=act,
+                        status="rejected",
+                        stdout=stdout,
+                        stderr=stderr or f"python exit code: {rc}",
+                        result=result,
+                    )
             except Exception as exc:
-                stderr = str(exc)
-                result = f"exec error: {exc}"
+                return TaskResult(
+                    task_id=task.task_id,
+                    action=act,
+                    status="rejected",
+                    stdout="",
+                    stderr=str(exc),
+                    result=f"exec error: {exc}",
+                )
 
         elif act == "system.capabilities":
             caps = self.detect_capabilities()
