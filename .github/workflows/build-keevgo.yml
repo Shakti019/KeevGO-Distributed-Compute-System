@@ -104,5 +104,6 @@ jobs:
           } else {
             "echo 'Skipping keevgo-relay restart (relay_server.py/database unchanged)'"
           }
-          $remoteCmd = "chmod 644 /opt/keevgo-relay/downloads/keevgo.exe.tmp /opt/keevgo-relay/downloads/version.json.tmp && mv -f /opt/keevgo-relay/downloads/keevgo.exe.tmp /opt/keevgo-relay/downloads/keevgo.exe && mv -f /opt/keevgo-relay/downloads/version.json.tmp /opt/keevgo-relay/downloads/version.json && $restartCmd"
+          $nginxTune = "if [ -f /etc/nginx/nginx.conf ]; then (grep -q 'worker_rlimit_nofile' /etc/nginx/nginx.conf || sudo sed -i '1i worker_rlimit_nofile 65535;' /etc/nginx/nginx.conf || sed -i '1i worker_rlimit_nofile 65535;' /etc/nginx/nginx.conf) && (sudo sed -i 's/worker_connections [0-9]*;/worker_connections 8192;/' /etc/nginx/nginx.conf || sed -i 's/worker_connections [0-9]*;/worker_connections 8192;/' /etc/nginx/nginx.conf) && (sudo nginx -t && sudo systemctl reload nginx || nginx -t && systemctl reload nginx) || true; fi"
+          $remoteCmd = "chmod 644 /opt/keevgo-relay/downloads/keevgo.exe.tmp /opt/keevgo-relay/downloads/version.json.tmp && mv -f /opt/keevgo-relay/downloads/keevgo.exe.tmp /opt/keevgo-relay/downloads/keevgo.exe && mv -f /opt/keevgo-relay/downloads/version.json.tmp /opt/keevgo-relay/downloads/version.json && $nginxTune && $restartCmd"
           ssh -i $keyPath -o StrictHostKeyChecking=no "$($env:VPS_USER)@$($env:VPS_HOST)" $remoteCmd
