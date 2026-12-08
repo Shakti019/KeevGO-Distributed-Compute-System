@@ -550,7 +550,7 @@ def windows_connect_bootstrap(username: str, request: Request) -> str:
         f'}}\n'
         f'if ($exeOk) {{\n'
         f'  Write-Host "[OK] Verified keevgo.exe; launching with automatic WS/HTTP fallback..." -ForegroundColor Green\n'
-        f'  & $exe connect --username "{username}" --relay "{base}" --foreground\n'
+        f'  & $exe connect --username "{username}" --relay "{base}"\n'
         f'  exit $LASTEXITCODE\n'
         f'}}\n'
         f'Write-Host "[FALLBACK] Executable blocked or incompatible; switching to Universal Python Bundle..." -ForegroundColor Yellow\n'
@@ -581,10 +581,10 @@ def windows_connect_bootstrap(username: str, request: Request) -> str:
         f'$env:PYTHONPATH = $bundleDir\n'
         f'if ($pyCmd -eq "py") {{\n'
         f'  & py -3 -m pip install -q websockets psutil 2>$null\n'
-        f'  & py -3 -m vps.node_runner connect --username "{username}" --relay "{base}" --foreground\n'
+        f'  & py -3 -m vps.node_runner connect --username "{username}" --relay "{base}"\n'
         f'}} else {{\n'
         f'  & $pyCmd -m pip install -q websockets psutil 2>$null\n'
-        f'  & $pyCmd -m vps.node_runner connect --username "{username}" --relay "{base}" --foreground\n'
+        f'  & $pyCmd -m vps.node_runner connect --username "{username}" --relay "{base}"\n'
         f'}}\n'
     )
 
