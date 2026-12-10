@@ -9,23 +9,20 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #ffffff;
-      --surface: #f8fafc;
-      --surface-elevated: #ffffff;
-      --border: #e2e8f0;
-      --border-strong: #cbd5e1;
-      --text: #0f172a;
-      --muted: #475569;
+      --bg: #05070b;
+      --bg-alt: #080b12;
+      --surface: rgba(255, 255, 255, 0.025);
+      --surface-hover: rgba(255, 255, 255, 0.048);
+      --surface-soft: rgba(255, 255, 255, 0.015);
+      --text: #f8fafc;
+      --muted: #94a3b8;
       --subtle: #64748b;
-      --blue: #2563eb;
-      --indigo: #4f46e5;
+      --blue: #3b82f6;
+      --indigo: #6366f1;
       --emerald: #10b981;
       --cyan: #06b6d4;
       --amber: #f59e0b;
-      --code-bg: #f1f5f9;
-      --code-border: #e2e8f0;
-      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.04);
-      --shadow-md: 0 8px 28px -6px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
+      --code-bg: rgba(255, 255, 255, 0.035);
       --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
     }
 
@@ -42,29 +39,42 @@
     }
     code, pre { font-family: "JetBrains Mono", Consolas, monospace; }
 
+    /* Ambient background mesh (no harsh lines) */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: -1;
+      background:
+        radial-gradient(760px circle at 15% 10%, rgba(59, 130, 246, 0.10), transparent 60%),
+        radial-gradient(640px circle at 85% 22%, rgba(16, 185, 129, 0.08), transparent 60%),
+        radial-gradient(700px circle at 50% 85%, rgba(99, 102, 241, 0.07), transparent 65%);
+    }
+
     /* Scroll progress bar */
     #scrollProgress {
       position: fixed;
       top: 0; left: 0;
-      height: 3px;
+      height: 2px;
       width: 0%;
       z-index: 100;
       background: linear-gradient(90deg, var(--blue), var(--indigo), var(--emerald));
+      box-shadow: 0 0 12px rgba(59, 130, 246, 0.7);
       transition: width 0.08s linear;
     }
 
-    .container { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+    .container { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
 
-    /* Header */
+    /* Header — seamless dark glass */
     header {
       position: sticky; top: 0; z-index: 50;
-      background: rgba(255, 255, 255, 0.88);
-      backdrop-filter: blur(16px);
-      border-bottom: 1px solid var(--border);
+      background: rgba(5, 7, 11, 0.72);
+      backdrop-filter: blur(20px);
     }
     .nav {
       display: flex; align-items: center; justify-content: space-between;
-      height: 68px; gap: 16px;
+      height: 70px; gap: 16px;
     }
     .brand {
       display: flex; align-items: center; gap: 10px;
@@ -75,168 +85,348 @@
       width: 34px; height: 34px; border-radius: 10px;
       background: linear-gradient(135deg, var(--blue), var(--indigo));
       display: grid; place-items: center; color: #fff;
-      box-shadow: 0 6px 16px -4px rgba(37, 99, 235, 0.45);
+      box-shadow: 0 8px 22px -4px rgba(59, 130, 246, 0.55);
     }
 
-    /* Two-Tab Segmented Switcher */
+    /* Two-Tab Segmented Switcher (borderless) */
     .tab-switcher {
       display: inline-flex; align-items: center; gap: 4px;
       padding: 4px; border-radius: 999px;
-      background: var(--surface); border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
     }
     .top-tab {
       display: inline-flex; align-items: center; gap: 7px;
-      padding: 7px 18px; border-radius: 999px; border: none;
+      padding: 8px 20px; border-radius: 999px; border: none;
       background: transparent; color: var(--muted);
       font-family: "Inter", sans-serif; font-size: 13.5px; font-weight: 600;
       cursor: pointer; transition: all 0.28s var(--ease-spring);
     }
     .top-tab:hover { color: var(--text); }
     .top-tab.active {
-      background: #ffffff; color: var(--blue);
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+      background: rgba(255, 255, 255, 0.10);
+      color: #ffffff;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
     }
 
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
       border-radius: 999px; font-family: "Inter", sans-serif;
       font-weight: 600; font-size: 13.5px;
-      padding: 10px 20px; border: 1px solid transparent; cursor: pointer;
+      padding: 11px 22px; border: none; cursor: pointer;
       text-decoration: none;
-      transition: transform 0.2s var(--ease-spring), box-shadow 0.25s ease, background 0.2s ease, border-color 0.2s ease;
+      transition: transform 0.22s var(--ease-spring), box-shadow 0.25s ease, background 0.2s ease;
     }
-    .btn:hover { transform: translateY(-1px); }
+    .btn:hover { transform: translateY(-2px); }
     .btn:active { transform: scale(0.97); }
     .btn-primary {
       background: linear-gradient(135deg, var(--blue), var(--indigo));
       color: #ffffff;
-      box-shadow: 0 8px 22px -6px rgba(37, 99, 235, 0.48);
+      box-shadow: 0 10px 26px -6px rgba(59, 130, 246, 0.52);
     }
     .btn-emerald {
-      background: var(--emerald); color: #ffffff;
-      box-shadow: 0 8px 22px -6px rgba(16, 185, 129, 0.48);
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #ffffff;
+      box-shadow: 0 10px 26px -6px rgba(16, 185, 129, 0.48);
     }
-    .btn-outline {
-      background: #ffffff; color: var(--text); border-color: var(--border);
-      box-shadow: var(--shadow-sm);
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
     }
-    .btn-outline:hover { border-color: var(--border-strong); background: var(--surface); }
+    .btn-ghost:hover { background: rgba(255, 255, 255, 0.11); }
 
     /* Page Views */
     .page-view { display: none; }
     .page-view.active {
       display: block;
-      animation: pageEnter 0.42s var(--ease-spring) both;
+      animation: pageEnter 0.45s var(--ease-spring) both;
     }
     @keyframes pageEnter {
-      from { opacity: 0; transform: translateY(14px); }
+      from { opacity: 0; transform: translateY(16px); }
       to { opacity: 1; transform: translateY(0); }
     }
 
     /* Hero */
     .hero {
       position: relative;
-      padding: 68px 0 56px;
-      background:
-        radial-gradient(640px circle at 12% 10%, rgba(37, 99, 235, 0.07), transparent 60%),
-        radial-gradient(560px circle at 88% 18%, rgba(16, 185, 129, 0.07), transparent 60%);
+      padding: 58px 0 44px;
     }
+    .hero-split {
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 36px;
+      align-items: center;
+      margin-bottom: 48px;
+    }
+    @media (max-width: 980px) {
+      .hero-split { grid-template-columns: 1fr; }
+    }
+
     .eyebrow {
       display: inline-flex; align-items: center; gap: 8px;
       padding: 6px 14px; border-radius: 999px;
-      background: #ffffff; border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
       font-size: 12px; font-weight: 600; color: var(--muted);
-      box-shadow: var(--shadow-sm);
     }
     .status-dot {
       width: 8px; height: 8px; border-radius: 50%; background: var(--emerald);
       animation: statusPulse 2.2s infinite;
     }
     @keyframes statusPulse {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5); }
-      50% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
+      0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+      50% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
     }
 
     h1 {
-      font-size: clamp(36px, 5vw, 56px);
-      line-height: 1.07; letter-spacing: -0.035em; font-weight: 800;
+      font-size: clamp(34px, 4.6vw, 54px);
+      line-height: 1.06; letter-spacing: -0.035em; font-weight: 800;
       margin: 18px 0 16px; color: var(--text);
     }
     .grad-text {
-      background: linear-gradient(135deg, var(--blue), var(--indigo), var(--emerald));
+      background: linear-gradient(135deg, #60a5fa, #818cf8, #34d399);
       -webkit-background-clip: text; background-clip: text; color: transparent;
     }
     .lead {
-      max-width: 700px; font-size: 17px; color: var(--muted); margin: 0 0 32px;
+      max-width: 580px; font-size: 16.5px; color: var(--muted); margin: 0 0 26px;
     }
 
-    /* Cards */
-    .grid-2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 22px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
-    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    /* Floating Animated Window (Carousel + Cursor) */
+    .float-stage {
+      position: relative;
+      perspective: 1200px;
+    }
+    .float-glow {
+      position: absolute;
+      inset: -24px;
+      background: radial-gradient(circle at 50% 50%, rgba(59, 130, 246, 0.22), rgba(16, 185, 129, 0.12) 45%, transparent 72%);
+      filter: blur(28px);
+      z-index: 0;
+      pointer-events: none;
+    }
+    .float-window {
+      position: relative;
+      z-index: 1;
+      border-radius: 22px;
+      background: linear-gradient(160deg, rgba(17, 24, 39, 0.88), rgba(9, 12, 20, 0.94));
+      backdrop-filter: blur(24px);
+      box-shadow:
+        0 30px 70px -15px rgba(0, 0, 0, 0.85),
+        0 0 40px -10px rgba(59, 130, 246, 0.25);
+      padding: 18px 20px 20px;
+      overflow: hidden;
+      animation: floatWindow 6s ease-in-out infinite;
+    }
+    @keyframes floatWindow {
+      0%, 100% { transform: translateY(0px) rotateX(1deg) rotateY(-1deg); }
+      50% { transform: translateY(-10px) rotateX(-1deg) rotateY(1deg); }
+    }
+    .fw-topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .fw-dots { display: flex; gap: 6px; align-items: center; }
+    .fw-dots span { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, 0.16); }
+    .fw-dots span:nth-child(1) { background: rgba(239, 68, 68, 0.75); }
+    .fw-dots span:nth-child(2) { background: rgba(245, 158, 11, 0.75); }
+    .fw-dots span:nth-child(3) { background: rgba(16, 185, 129, 0.75); }
+    .fw-title {
+      font-size: 11.5px; font-weight: 600; color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+
+    .fw-slides {
+      position: relative;
+      min-height: 235px;
+    }
+    .fw-slide {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      transform: translateX(22px) scale(0.98);
+      pointer-events: none;
+      transition: opacity 0.45s var(--ease-spring), transform 0.45s var(--ease-spring);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .fw-slide.active {
+      opacity: 1;
+      transform: translateX(0) scale(1);
+      pointer-events: auto;
+    }
+
+    .fw-kicker {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--cyan);
+    }
+    .fw-heading {
+      font-size: 18px; font-weight: 700; margin: 6px 0 6px; color: #fff;
+      letter-spacing: -0.02em;
+    }
+    .fw-sub {
+      font-size: 13px; color: var(--muted); margin: 0 0 14px;
+    }
+
+    /* Visualizers inside floating window */
+    .fw-canvas {
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: 14px;
+      padding: 14px;
+    }
+    .node-row {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+    }
+    .mini-node {
+      background: rgba(255, 255, 255, 0.035);
+      border-radius: 10px;
+      padding: 10px;
+      text-align: center;
+    }
+    .mini-node-name { font-size: 11px; font-weight: 600; color: #e2e8f0; }
+    .mini-node-spec { font-size: 10.5px; color: var(--emerald); font-family: "JetBrains Mono", monospace; margin-top: 2px; }
+    .core-bar {
+      display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-top: 10px;
+    }
+    .core-cell {
+      height: 8px; border-radius: 3px; background: rgba(16, 185, 129, 0.25);
+      animation: corePulse 2s ease-in-out infinite;
+    }
+    .core-cell:nth-child(odd) { background: rgba(59, 130, 246, 0.55); animation-delay: 0.3s; }
+    .core-cell:nth-child(3n) { background: rgba(16, 185, 129, 0.75); animation-delay: 0.7s; }
+    @keyframes corePulse {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 1; }
+    }
+
+    .flow-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .flow-pill {
+      flex: 1; text-align: center; padding: 10px 8px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04); font-size: 11.5px; font-weight: 600;
+    }
+    .flow-arrow { color: var(--blue); flex-shrink: 0; }
+
+    .mc-stats {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px;
+    }
+    .mc-stat {
+      background: rgba(255, 255, 255, 0.035); border-radius: 10px; padding: 10px;
+    }
+    .mc-val { font-size: 15px; font-weight: 700; color: #fff; font-family: "JetBrains Mono", monospace; }
+    .mc-lbl { font-size: 10.5px; color: var(--muted); }
+
+    /* Animated Cursor inside the Floating Window */
+    .anim-cursor {
+      position: absolute;
+      width: 22px; height: 22px;
+      pointer-events: none;
+      z-index: 10;
+      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65));
+      transition: left 0.85s var(--ease-spring), top 0.85s var(--ease-spring);
+    }
+    .cursor-ring {
+      position: absolute;
+      width: 26px; height: 26px;
+      border-radius: 50%;
+      background: rgba(59, 130, 246, 0.35);
+      transform: translate(-4px, -4px) scale(0);
+      pointer-events: none;
+      z-index: 9;
+    }
+    .cursor-ring.click {
+      animation: cursorClick 0.7s ease-out;
+    }
+    @keyframes cursorClick {
+      0% { transform: translate(-4px, -4px) scale(0.2); opacity: 0.9; }
+      100% { transform: translate(-4px, -4px) scale(1.8); opacity: 0; }
+    }
+
+    /* Carousel Footer Controls */
+    .fw-controls {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-top: 14px;
+    }
+    .fw-indicators { display: flex; gap: 6px; }
+    .fw-dot {
+      width: 22px; height: 4px; border-radius: 99px; border: none; padding: 0;
+      background: rgba(255, 255, 255, 0.15); cursor: pointer;
+      transition: all 0.25s ease;
+    }
+    .fw-dot.active { width: 38px; background: var(--blue); }
+    .fw-nav-btns { display: flex; gap: 6px; }
+    .fw-nav-btn {
+      width: 28px; height: 28px; border-radius: 999px; border: none;
+      background: rgba(255, 255, 255, 0.06); color: var(--text);
+      display: grid; place-items: center; cursor: pointer;
+      transition: background 0.2s ease;
+    }
+    .fw-nav-btn:hover { background: rgba(255, 255, 255, 0.14); }
+
+    /* Borderless Merged Surfaces (no box borders!) */
+    .grid-2 { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
     @media (max-width: 960px) {
       .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
     }
 
-    .card {
-      background: var(--surface-elevated);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 26px;
-      box-shadow: var(--shadow-sm);
-      transition: transform 0.32s var(--ease-spring), box-shadow 0.32s ease, border-color 0.25s ease;
+    .panel {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.032) 0%, rgba(255, 255, 255, 0.008) 100%);
+      border-radius: 24px;
+      padding: 28px;
+      border: none;
+      transition: transform 0.35s var(--ease-spring), background 0.3s ease;
     }
-    .card:hover {
-      transform: translateY(-3px);
-      box-shadow: var(--shadow-md);
-      border-color: rgba(37, 99, 235, 0.32);
+    .panel:hover {
+      transform: translateY(-4px);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.015) 100%);
     }
 
     .badge {
-      display: inline-flex; align-items: center; gap: 5px;
-      padding: 3px 10px; border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 11px; border-radius: 999px;
       font-size: 11.5px; font-weight: 600;
-      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+      background: rgba(255, 255, 255, 0.05); color: var(--muted);
     }
-    .badge-emerald { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
-    .badge-blue { color: #1d4ed8; background: #eff6ff; border-color: #bfdbfe; }
-    .badge-indigo { color: #4338ca; background: #eef2ff; border-color: #c7d2fe; }
+    .badge-emerald { color: #34d399; background: rgba(16, 185, 129, 0.12); }
+    .badge-blue { color: #60a5fa; background: rgba(59, 130, 246, 0.13); }
+    .badge-indigo { color: #a5b4fc; background: rgba(99, 102, 241, 0.14); }
 
     .code-box {
       position: relative;
-      background: var(--code-bg); color: var(--text);
-      border: 1px solid var(--code-border);
-      border-radius: 12px;
+      background: var(--code-bg); color: #e2e8f0;
+      border-radius: 14px;
       padding: 13px 82px 13px 14px;
       font-size: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
     }
     .copy-btn {
       position: absolute; top: 9px; right: 9px;
       display: inline-flex; align-items: center; gap: 5px;
-      background: #ffffff; color: var(--text);
-      border: 1px solid var(--border); border-radius: 8px;
-      padding: 5px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer;
-      transition: all 0.2s ease;
+      background: rgba(255, 255, 255, 0.09); color: #fff;
+      border: none; border-radius: 8px;
+      padding: 5px 11px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+      transition: background 0.2s ease;
     }
-    .copy-btn:hover { background: var(--blue); color: #ffffff; border-color: var(--blue); }
+    .copy-btn:hover { background: var(--blue); }
 
-    section { padding: 64px 0; border-top: 1px solid var(--border); }
-    .sec-head { max-width: 720px; margin-bottom: 34px; }
+    section { padding: 68px 0; }
+    .sec-head { max-width: 720px; margin-bottom: 36px; }
     .sec-kicker {
       display: inline-flex; align-items: center; gap: 6px;
       font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
       color: var(--blue);
     }
     .sec-title {
-      font-size: clamp(24px, 3.2vw, 34px); font-weight: 800; letter-spacing: -0.025em;
+      font-size: clamp(24px, 3.2vw, 36px); font-weight: 800; letter-spacing: -0.025em;
       margin: 8px 0 10px;
     }
     .sec-desc { color: var(--muted); font-size: 15px; margin: 0; }
 
     /* Animated Packet Line */
     .packet-track {
-      position: relative; height: 3px; border-radius: 99px;
-      background: var(--surface-2, #e2e8f0); overflow: hidden; margin-top: 16px;
+      position: relative; height: 2px; border-radius: 99px;
+      background: rgba(255, 255, 255, 0.06); overflow: hidden; margin-top: 18px;
     }
     .packet-track::after {
       content: ""; position: absolute; top: 0; left: -40%; width: 40%; height: 100%;
@@ -263,36 +453,48 @@
     .delay-3 { transition-delay: 0.18s; }
     .delay-4 { transition-delay: 0.24s; }
 
-    /* Documentation Page Layout */
+    /* Contact / Collaboration Banner (Borderless Merged) */
+    .contact-merge {
+      background: radial-gradient(700px circle at 20% 50%, rgba(59, 130, 246, 0.12), transparent 65%),
+                  radial-gradient(600px circle at 85% 50%, rgba(16, 185, 129, 0.10), transparent 65%),
+                  rgba(255, 255, 255, 0.02);
+      border-radius: 28px;
+      padding: 40px 36px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 24px;
+    }
+
+    /* Documentation Page Layout (Borderless Merged) */
     .docs-layout {
-      display: grid; grid-template-columns: 260px 1fr; gap: 32px;
-      padding: 44px 0 72px; align-items: start;
+      display: grid; grid-template-columns: 260px 1fr; gap: 36px;
+      padding: 44px 0 80px; align-items: start;
     }
     @media (max-width: 900px) { .docs-layout { grid-template-columns: 1fr; } }
     .docs-sidebar {
-      position: sticky; top: 88px;
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: 18px; padding: 14px;
+      position: sticky; top: 90px;
+      background: rgba(255, 255, 255, 0.02);
+      border-radius: 20px; padding: 14px;
     }
     .docs-nav-title {
       font-size: 11px; font-weight: 700; text-transform: uppercase;
-      letter-spacing: 0.08em; color: var(--subtle); padding: 6px 10px 8px;
+      letter-spacing: 0.08em; color: var(--subtle); padding: 6px 12px 10px;
     }
     .docs-link {
       display: flex; align-items: center; gap: 9px;
-      padding: 9px 12px; border-radius: 10px;
+      padding: 10px 12px; border-radius: 12px;
       color: var(--muted); text-decoration: none; font-size: 13px; font-weight: 500;
       transition: background 0.18s ease, color 0.18s ease;
     }
     .docs-link:hover, .docs-link.active {
-      background: #ffffff; color: var(--blue);
-      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+      background: rgba(255, 255, 255, 0.07); color: #ffffff;
     }
     .doc-section {
-      background: #ffffff; border: 1px solid var(--border);
-      border-radius: 20px; padding: 28px; margin-bottom: 22px;
-      box-shadow: var(--shadow-sm);
-      scroll-margin-top: 88px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.028) 0%, rgba(255, 255, 255, 0.006) 100%);
+      border-radius: 24px; padding: 30px; margin-bottom: 22px;
+      scroll-margin-top: 90px;
     }
     .doc-section h2 {
       display: flex; align-items: center; gap: 10px;
@@ -308,15 +510,19 @@
       width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px;
     }
     .doc-table th, .doc-table td {
-      text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border);
+      text-align: left; padding: 11px 12px;
     }
-    .doc-table th { font-weight: 600; color: var(--text); background: var(--surface); }
+    .doc-table tr { background: rgba(255, 255, 255, 0.015); }
+    .doc-table tr:nth-child(even) { background: rgba(255, 255, 255, 0.03); }
+    .doc-table th { font-weight: 600; color: var(--text); background: rgba(255, 255, 255, 0.05); }
 
     footer {
-      border-top: 1px solid var(--border); background: var(--surface);
-      padding: 28px 0; font-size: 13px; color: var(--muted);
+      background: rgba(255, 255, 255, 0.015);
+      padding: 30px 0; font-size: 13px; color: var(--muted);
     }
     .footer-inner { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    .footer-link { color: var(--blue); text-decoration: none; font-weight: 500; }
+    .footer-link:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
@@ -331,7 +537,7 @@
         <span>KeevGO</span>
       </a>
 
-      <!-- Only Two Clean Top-Level Tabs -->
+      <!-- Only Two Top-Level Tabs -->
       <div class="tab-switcher" role="tablist">
         <button class="top-tab active" data-page="software" type="button">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
@@ -352,49 +558,161 @@
 
   <!-- TAB 1: SOFTWARE -->
   <div id="page-software" class="page-view active">
-    <section class="hero" style="border-top:none;">
+    <section class="hero">
       <div class="container">
-        <span class="eyebrow">
-          <span class="status-dot"></span>
-          <span id="liveVersionBadge">v2.1.0 Live on VPS</span> · Auto-Synced Installer &amp; Worker Grid
-        </span>
-        <h1>Turn idle PCs into one <span class="grad-text">unified compute grid.</span></h1>
-        <p class="lead">
-          Install KeevGO Desktop in one click, link consented Windows &amp; Linux PCs through any firewall with automatic HTTP Long-Polling fallback, monitor real CPU &amp; memory cells, and run distributed Monte Carlo workloads.
-        </p>
-
-        <div class="grid-2">
-          <!-- Direct Software Download Card -->
-          <div class="card reveal visible">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
-              <h2 style="margin:0; font-size:20px; font-weight:700;">KeevGO Desktop (Master)</h2>
-              <span class="badge badge-emerald" id="verPill">v2.1.0</span>
-            </div>
-            <p style="color:var(--muted); font-size:13.5px; margin:8px 0 14px;">
-              Standalone Windows 64-bit setup with compiled bytecode (zero source code or secrets exposed) and 1-click in-app auto-updates.
+        <div class="hero-split">
+          <div>
+            <span class="eyebrow">
+              <span class="status-dot"></span>
+              <span id="liveVersionBadge">v2.1.0 Live on VPS</span> · Auto-Synced Installer &amp; Grid
+            </span>
+            <h1>Turn idle PCs into one <span class="grad-text">unified compute grid.</span></h1>
+            <p class="lead">
+              Install KeevGO Desktop in one click, link consented Windows &amp; Linux PCs through any firewall with automatic HTTP Long-Polling fallback, monitor live CPU &amp; memory cells, and run distributed Monte Carlo workloads.
             </p>
-            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:20px;">
-              <span class="badge">Windows 10 / 11 (x64)</span>
-              <span class="badge" id="sizePill">145.6 MB</span>
-              <span class="badge badge-blue" id="hashPill">SHA-256 Verified</span>
-            </div>
-            <div style="display:flex; flex-wrap:wrap; gap:10px;">
+            <div style="display:flex; flex-wrap:wrap; gap:12px;">
               <a id="heroDownloadBtn" href="http://187.55.162.65/dl/KeevGO-Setup.exe" class="btn btn-emerald">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Download KeevGO-Setup.exe
               </a>
-              <button type="button" class="btn btn-outline" onclick="switchPage('docs')">
+              <button type="button" class="btn btn-ghost" onclick="switchPage('docs')">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
-                Setup &amp; Docs
+                Read Documentation
               </button>
             </div>
-            <p id="releaseNotes" style="font-size:12px; color:var(--subtle); margin:14px 0 0;">
+          </div>
+
+          <!-- Animated Floating Window (Goal & How It Works Carousel + Cursor Animation) -->
+          <div class="float-stage">
+            <div class="float-glow"></div>
+            <div class="float-window" id="floatWindow">
+              <div class="fw-topbar">
+                <div class="fw-dots"><span></span><span></span><span></span></div>
+                <div class="fw-title">KeevGO Live Grid Preview</div>
+                <span class="badge badge-emerald" style="font-size:10.5px;">E2E Encrypted</span>
+              </div>
+
+              <!-- Animated Cursor & Click Ring -->
+              <svg id="animCursor" class="anim-cursor" style="left: 72%; top: 58%;" viewBox="0 0 24 24" fill="#ffffff" stroke="#05070b" stroke-width="1.5">
+                <path d="M4 2l15 9-6.5 2L9.5 19.5 4 2z"/>
+              </svg>
+              <div id="cursorRing" class="cursor-ring" style="left: 72%; top: 58%;"></div>
+
+              <div class="fw-slides">
+                <!-- Slide 0: Our Goal -->
+                <div class="fw-slide active" data-cursor-x="78%" data-cursor-y="62%">
+                  <div>
+                    <div class="fw-kicker">Our Goal · Unified Compute</div>
+                    <div class="fw-heading">Pool every idle core &amp; GB of RAM</div>
+                    <p class="fw-sub">Combine scattered desktops and lab machines into a single supercomputer pool without expensive cloud GPUs.</p>
+                  </div>
+                  <div class="fw-canvas">
+                    <div class="node-row">
+                      <div class="mini-node">
+                        <div class="mini-node-name">Desktop-Master</div>
+                        <div class="mini-node-spec">20C · 15.6 GB</div>
+                      </div>
+                      <div class="mini-node">
+                        <div class="mini-node-name">Lab-Node-01</div>
+                        <div class="mini-node-spec">20C · 7.7 GB</div>
+                      </div>
+                      <div class="mini-node">
+                        <div class="mini-node-name">Lab-Node-02</div>
+                        <div class="mini-node-spec">4C · 7.8 GB</div>
+                      </div>
+                    </div>
+                    <div class="core-bar">
+                      <span class="core-cell"></span><span class="core-cell"></span><span class="core-cell"></span><span class="core-cell"></span>
+                      <span class="core-cell"></span><span class="core-cell"></span><span class="core-cell"></span><span class="core-cell"></span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Slide 1: How It Works -->
+                <div class="fw-slide" data-cursor-x="50%" data-cursor-y="68%">
+                  <div>
+                    <div class="fw-kicker">How It Works · Zero-Firewall</div>
+                    <div class="fw-heading">1-Line Join &amp; Automatic HTTP Fallback</div>
+                    <p class="fw-sub">Workers authenticate via encrypted bundle, bypass strict proxies via <code>?wait=12</code> long-polling, and stay online after reboot.</p>
+                  </div>
+                  <div class="fw-canvas">
+                    <div class="flow-row">
+                      <div class="flow-pill">Worker PC<br /><span style="color:var(--emerald); font-size:10px;">node_bundle.enc</span></div>
+                      <svg class="flow-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                      <div class="flow-pill">VPS Relay<br /><span style="color:var(--blue); font-size:10px;">187.55.162.65</span></div>
+                      <svg class="flow-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                      <div class="flow-pill">KeevGO Master<br /><span style="color:var(--cyan); font-size:10px;">Allow &amp; Control</span></div>
+                    </div>
+                    <div class="packet-track"></div>
+                  </div>
+                </div>
+
+                <!-- Slide 2: Execution -->
+                <div class="fw-slide" data-cursor-x="68%" data-cursor-y="72%">
+                  <div>
+                    <div class="fw-kicker">Execution · Core-Weighted Shards</div>
+                    <div class="fw-heading">Distributed Monte Carlo &amp; AI Tasks</div>
+                    <p class="fw-sub">Workloads split proportionally by allocated cores inside <code>KernelJobSandbox</code> and reduce live on the Master console.</p>
+                  </div>
+                  <div class="fw-canvas">
+                    <div class="mc-stats">
+                      <div class="mc-stat">
+                        <div class="mc-val" style="color:var(--emerald);">44 Cores</div>
+                        <div class="mc-lbl">Active Fleet Pool</div>
+                      </div>
+                      <div class="mc-stat">
+                        <div class="mc-val" style="color:var(--blue);">19.3M/s</div>
+                        <div class="mc-lbl">Monte Carlo Rate</div>
+                      </div>
+                      <div class="mc-stat">
+                        <div class="mc-val" style="color:var(--cyan);">3.14159</div>
+                        <div class="mc-lbl">Reduced Estimate</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="fw-controls">
+                <div class="fw-indicators" id="fwIndicators">
+                  <button class="fw-dot active" data-slide="0" aria-label="Slide 1"></button>
+                  <button class="fw-dot" data-slide="1" aria-label="Slide 2"></button>
+                  <button class="fw-dot" data-slide="2" aria-label="Slide 3"></button>
+                </div>
+                <div class="fw-nav-btns">
+                  <button class="fw-nav-btn" id="fwPrev" type="button" aria-label="Previous slide">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+                  </button>
+                  <button class="fw-nav-btn" id="fwNext" type="button" aria-label="Next slide">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Download & Worker Connect (Merged Borderless Panels) -->
+        <div class="grid-2">
+          <div class="panel reveal visible">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+              <h2 style="margin:0; font-size:20px; font-weight:700;">KeevGO Desktop (Master)</h2>
+              <span class="badge badge-emerald" id="verPill">v2.1.0</span>
+            </div>
+            <p style="color:var(--muted); font-size:13.5px; margin:8px 0 16px;">
+              Standalone Windows 64-bit setup with compiled bytecode (zero source code or secrets exposed) and 1-click in-app auto-updates.
+            </p>
+            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px;">
+              <span class="badge">Windows 10 / 11 (x64)</span>
+              <span class="badge" id="sizePill">145.6 MB</span>
+              <span class="badge badge-blue" id="hashPill">SHA-256 Verified</span>
+            </div>
+            <p id="releaseNotes" style="font-size:12px; color:var(--subtle); margin:0;">
               First launch SmartScreen tip: click <strong>More info</strong> and select <strong>Run anyway</strong>.
             </p>
           </div>
 
-          <!-- Connect a Worker PC Card -->
-          <div class="card reveal visible delay-1">
+          <div class="panel reveal visible delay-1">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
               <h2 style="margin:0; font-size:20px; font-weight:700;">Connect a Worker PC</h2>
               <span class="badge badge-indigo">Universal Auto-Heal</span>
@@ -404,7 +722,7 @@
             </p>
             <div style="margin-bottom:10px;">
               <label for="usernameInput" style="font-size:11.5px; font-weight:600; color:var(--muted);">KeevGO Username</label>
-              <input id="usernameInput" type="text" value="kshaktisingh111" style="margin-top:4px; width:100%; padding:9px 12px; border-radius:10px; border:1px solid var(--border); background:#ffffff; color:var(--text); font-family:'Inter',sans-serif; font-size:13px;" />
+              <input id="usernameInput" type="text" value="kshaktisingh111" style="margin-top:4px; width:100%; padding:10px 12px; border-radius:10px; border:none; background:rgba(255,255,255,0.05); color:var(--text); font-family:'Inter',sans-serif; font-size:13px; outline:none;" />
             </div>
             <div class="code-box"><button class="copy-btn" data-copy="winCmd">Copy</button><span id="winCmd"></span></div>
             <div style="margin-top:10px;" class="code-box"><button class="copy-btn" data-copy="linuxCmd">Copy</button><span id="linuxCmd"></span></div>
@@ -426,25 +744,25 @@
         </div>
 
         <div class="grid-4">
-          <div class="card reveal delay-1">
+          <div class="panel reveal delay-1">
             <span class="badge badge-blue">Layer 1 · Master</span>
             <h3 style="margin:12px 0 6px; font-size:16px;">KeevGO Desktop</h3>
             <p style="margin:0; font-size:13px; color:var(--muted);">PyQt6 + React UI with Compute Grid Console, Circular Gauges, CPU/Memory Cell Grids, Screen Mirror &amp; CLI.</p>
             <div class="packet-track"></div>
           </div>
-          <div class="card reveal delay-2">
+          <div class="panel reveal delay-2">
             <span class="badge badge-emerald">Layer 2 · Relay</span>
             <h3 style="margin:12px 0 6px; font-size:16px;">Global VPS (187.55.162.65)</h3>
             <p style="margin:0; font-size:13px; color:var(--muted);">Nginx + FastAPI routes WebSocket batches or wakes <code>?wait=12</code> HTTP long-polls in 0ms via asyncio events.</p>
             <div class="packet-track"></div>
           </div>
-          <div class="card reveal delay-3">
+          <div class="panel reveal delay-3">
             <span class="badge badge-indigo">Layer 3 · Agent</span>
             <h3 style="margin:12px 0 6px; font-size:16px;">KeevGODaemon</h3>
             <p style="margin:0; font-size:13px; color:var(--muted);">Detached logon service with encrypted <code>node_bundle.enc</code>, 60s OTA updates, and persistent HTTP Keep-Alive.</p>
             <div class="packet-track"></div>
           </div>
-          <div class="card reveal delay-4">
+          <div class="panel reveal delay-4">
             <span class="badge badge-emerald">Layer 4 · Runtime</span>
             <h3 style="margin:12px 0 6px; font-size:16px;">KernelJobSandbox</h3>
             <p style="margin:0; font-size:13px; color:var(--muted);">Core-weighted Monte Carlo, MapReduce, hardware telemetry, and desktop Screen/Input inside OS resource limits.</p>
@@ -455,7 +773,7 @@
     </section>
 
     <!-- Roadmap -->
-    <section style="background: var(--surface);">
+    <section>
       <div class="container">
         <div class="sec-head reveal">
           <div class="sec-kicker">
@@ -466,7 +784,7 @@
         </div>
 
         <div class="grid-3">
-          <div class="card reveal delay-1">
+          <div class="panel reveal delay-1">
             <span class="badge badge-emerald">Completed · v1.0 – v2.0</span>
             <h3 style="margin:12px 0 8px; font-size:17px;">Core Fleet &amp; Relay</h3>
             <ul style="margin:0; padding-left:18px; font-size:13.5px; color:var(--muted);">
@@ -476,7 +794,7 @@
               <li>Fleet Signal Radar Scanner + Wake-on-LAN</li>
             </ul>
           </div>
-          <div class="card reveal delay-2" style="border-color: rgba(37, 99, 235, 0.45);">
+          <div class="panel reveal delay-2" style="background: linear-gradient(180deg, rgba(59, 130, 246, 0.08), rgba(255, 255, 255, 0.01));">
             <span class="badge badge-blue">Current · v2.1.0</span>
             <h3 style="margin:12px 0 8px; font-size:17px;">Resilient Grid &amp; Installer</h3>
             <ul style="margin:0; padding-left:18px; font-size:13.5px; color:var(--muted);">
@@ -486,7 +804,7 @@
               <li>Packaged <code>KeevGO-Setup.exe</code> + In-App Auto-Updater</li>
             </ul>
           </div>
-          <div class="card reveal delay-3">
+          <div class="panel reveal delay-3">
             <span class="badge">Next · v2.2+</span>
             <h3 style="margin:12px 0 8px; font-size:17px;">Scale &amp; Acceleration</h3>
             <ul style="margin:0; padding-left:18px; font-size:13.5px; color:var(--muted);">
@@ -495,6 +813,35 @@
               <li>Multi-User Team RBAC &amp; Scheduled Jobs</li>
               <li>Native macOS &amp; Linux Desktop Masters</li>
             </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Developer Contact for Upgrades & Collaborations -->
+    <section style="padding-top: 20px;">
+      <div class="container">
+        <div class="contact-merge reveal">
+          <div style="max-width: 620px;">
+            <div class="sec-kicker">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+              Developer Contact · Upgrades &amp; Collaborations
+            </div>
+            <h2 style="margin:8px 0 8px; font-size:26px; font-weight:800; letter-spacing:-0.02em;">Build with us or request custom upgrades</h2>
+            <p style="margin:0; color:var(--muted); font-size:14.5px;">
+              For enterprise deployments, custom compute workloads, software upgrades, or research collaborations, reach out directly to the lead developer at
+              <a href="mailto:kshaktisingh111@gmail.com" class="footer-link">kshaktisingh111@gmail.com</a>.
+            </p>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+            <a href="mailto:kshaktisingh111@gmail.com?subject=KeevGO%20Upgrade%20%2F%20Collaboration" class="btn btn-primary">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+              Email Developer
+            </a>
+            <button type="button" class="btn btn-ghost" id="copyDevEmailBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>kshaktisingh111@gmail.com</span>
+            </button>
           </div>
         </div>
       </div>
@@ -611,7 +958,7 @@
   <footer>
     <div class="container footer-inner">
       <span>&copy; 2026 KeevGO Distributed Compute Grid</span>
-      <span>Relay: <code>187.55.162.65</code> · Light Enterprise Edition</span>
+      <span>Developer Contact: <a href="mailto:kshaktisingh111@gmail.com" class="footer-link">kshaktisingh111@gmail.com</a> · Relay: <code>187.55.162.65</code></span>
     </div>
   </footer>
 
@@ -636,6 +983,50 @@
         document.querySelectorAll(".docs-link").forEach((l) => l.classList.remove("active"));
         link.classList.add("active");
       });
+    });
+
+    // Floating Window Carousel + Animated Cursor
+    const slides = Array.from(document.querySelectorAll(".fw-slide"));
+    const dots = Array.from(document.querySelectorAll(".fw-dot"));
+    const animCursor = document.getElementById("animCursor");
+    const cursorRing = document.getElementById("cursorRing");
+    let currentSlide = 0;
+
+    function showSlide(idx) {
+      currentSlide = (idx + slides.length) % slides.length;
+      slides.forEach((s, i) => s.classList.toggle("active", i === currentSlide));
+      dots.forEach((d, i) => d.classList.toggle("active", i === currentSlide));
+
+      const target = slides[currentSlide];
+      const cx = target.dataset.cursorX || "70%";
+      const cy = target.dataset.cursorY || "65%";
+      animCursor.style.left = cx;
+      animCursor.style.top = cy;
+      cursorRing.style.left = cx;
+      cursorRing.style.top = cy;
+      cursorRing.classList.remove("click");
+      void cursorRing.offsetWidth;
+      setTimeout(() => cursorRing.classList.add("click"), 450);
+    }
+
+    let carouselTimer = setInterval(() => showSlide(currentSlide + 1), 4200);
+    function resetCarouselTimer() {
+      clearInterval(carouselTimer);
+      carouselTimer = setInterval(() => showSlide(currentSlide + 1), 4200);
+    }
+    dots.forEach((d) => {
+      d.addEventListener("click", () => {
+        showSlide(Number(d.dataset.slide));
+        resetCarouselTimer();
+      });
+    });
+    document.getElementById("fwPrev").addEventListener("click", () => {
+      showSlide(currentSlide - 1);
+      resetCarouselTimer();
+    });
+    document.getElementById("fwNext").addEventListener("click", () => {
+      showSlide(currentSlide + 1);
+      resetCarouselTimer();
     });
 
     // Scroll progress bar
@@ -675,6 +1066,16 @@
           setTimeout(() => (btn.textContent = "Copy"), 1500);
         } catch {}
       });
+    });
+
+    const copyDevBtn = document.getElementById("copyDevEmailBtn");
+    copyDevBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText("kshaktisingh111@gmail.com");
+        const span = copyDevBtn.querySelector("span");
+        span.textContent = "Copied Email";
+        setTimeout(() => (span.textContent = "kshaktisingh111@gmail.com"), 1600);
+      } catch {}
     });
 
     // Auto-sync live desktop_version.json from VPS
