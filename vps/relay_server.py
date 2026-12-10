@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional
 import zipfile
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
 from database.supabase_client import SupabaseGateway
@@ -573,6 +573,28 @@ def _get_py_bundle_zip() -> bytes:
                 zf.write(py_file, arcname=str(py_file.relative_to(root)))
     _PY_BUNDLE_CACHE = buf.getvalue()
     return _PY_BUNDLE_CACHE
+
+
+@app.get("/")
+def serve_landing_site() -> Response:
+    root = Path(__file__).resolve().parent.parent
+    site_file = root / "site" / "index.html"
+    if site_file.is_file():
+        return HTMLResponse(site_file.read_text(encoding="utf-8"))
+    return HTMLResponse("<h3>KeevGO Global Relay Running</h3>")
+
+
+@app.get("/dl/KeevGO-Setup.exe")
+def download_desktop_installer() -> Response:
+    root = Path(__file__).resolve().parent.parent
+    exe_file = root / "dl" / "KeevGO-Setup.exe"
+    if not exe_file.is_file():
+        raise HTTPException(status_code=404, detail="KeevGO-Setup.exe not uploaded yet")
+    return FileResponse(
+        path=str(exe_file),
+        media_type="application/octet-stream",
+        filename="KeevGO-Setup.exe",
+    )
 
 
 @app.get("/dl/desktop_version.json")

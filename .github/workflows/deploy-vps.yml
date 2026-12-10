@@ -1,0 +1,70 @@
+name: Build Desktop & Deploy to VPS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "vps/**"
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      build_installer:
+        description: "Build KeevGO-Setup.exe and upload to VPS"
+        required: false
+        default: "true"
+
+jobs:
+  build-installer:
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.build_installer == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install Python & Node deps
+        run: |
+          pip install -r requirements.txt pyinstaller
+          cd gui_pyqt/web_ui && npm ci
+      - name: Install Inno Setup 6
+        run: choco install innosetup -y
+      - name: Build KeevGO-Setup.exe & desktop_version.json
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          KEEVGO_RELAY_URL: http://187.55.162.65
+        run: |
+          python -c "import os, pathlib; pathlib.Path('.env').write_text('\n'.join(f'{k}={os.getenv(k, \"\")}' for k in ['SUPABASE_URL','SUPABASE_ANON_KEY','DATABASE_URL','GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','KEEVGO_RELAY_URL']))"
+          python build_cli/build_desktop_release.py
+      - name: Upload Installer & Site to VPS
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: "dl/KeevGO-Setup.exe,dl/desktop_version.json,site/index.html"
+          target: "${{ secrets.VPS_APP_DIR }}"
+
+  sync-site-to-vps:
+    if: github.ref == 'refs/heads/main' && inputs.build_installer != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync site & pull relay on VPS
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            cd ${{ secrets.VPS_APP_DIR }}
+            git pull origin main
+            sudo systemctl restart keevgo-relay || true
