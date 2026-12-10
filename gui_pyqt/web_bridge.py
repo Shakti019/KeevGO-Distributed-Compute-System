@@ -28,6 +28,7 @@ class WebBridgeAdapter(QObject):
     grid_state_json = pyqtSignal(str)
     scanner_state_json = pyqtSignal(str)
     auth_state_json = pyqtSignal(str)
+    update_state_json = pyqtSignal(str)
     open_auth_dialog = pyqtSignal(str)
     auth_completed = pyqtSignal()
     _relay_state_dirty = pyqtSignal()
@@ -97,6 +98,8 @@ class WebBridgeAdapter(QObject):
         self.bridge.state_updated.connect(self._handle_state_updated)
         self.bridge.log_emitted.connect(self._handle_log_emitted)
         self.bridge.task_response_received.connect(self._handle_task_received)
+        self._update_meta: Dict[str, Any] = {"available": False, "installing": False, "progress": 0, "current_version": "2.1.0", "latest_version": "2.1.0"}
+        QTimer.singleShot(3500, self.check_desktop_update)
 
     def _maybe_start_global_relay(self):
         sess = self.user_controls.auth.load_session()
@@ -764,3 +767,45 @@ class WebBridgeAdapter(QObject):
             for s in self._skills.list_skills()
         ]
         return json.dumps(skills)
+
+    @pyqtSlot(result=str)
+    def get_desktop_update_state(self) -> str:
+        return json.dumps(self._update_meta)
+
+    @pyqtSlot()
+    def check_desktop_update(self):
+        def _bg():
+            from gui_pyqt.desktop_updater import check_desktop_update
+            res = check_desktop_update()
+            self._update_meta = {**res, "installing": False, "progress": 0}
+            self.update_state_json.emit(json.dumps(self._update_meta))
+
+        threading.Thread(target=_bg, daemon=True).start()
+
+    @pyqtSlot()
+    def install_desktop_update(self):
+        url = str(self._update_meta.get("url") or "")
+        sha = str(self._update_meta.get("sha256") or "")
+        if not url:
+            return
+        self._update_meta = {**self._update_meta, "installing": True, "progress": 1, "error": ""}
+        self.update_state_json.emit(json.dumps(self._update_meta))
+
+        def _bg():
+            from PyQt6.QtWidgets import QApplication
+            from gui_pyqt.desktop_updater import download_and_install_update
+
+            def _on_prog(pct: int):
+                self._update_meta = {**self._update_meta, "installing": True, "progress": pct}
+                self.update_state_json.emit(json.dumps(self._update_meta))
+
+            def _on_err(msg: str):
+                self._update_meta = {**self._update_meta, "installing": False, "progress": 0, "error": msg}
+                self.update_state_json.emit(json.dumps(self._update_meta))
+
+            def _on_quit():
+                QTimer.singleShot(300, QApplication.quit)
+
+            download_and_install_update(url, sha, _on_prog, _on_err, _on_quit)
+
+        threading.Thread(target=_bg, daemon=True).start()

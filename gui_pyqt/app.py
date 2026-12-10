@@ -26,8 +26,8 @@ os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "1"
 os.environ["QT_SCALE_FACTOR_ROUNDING_POLICY"] = "PassThrough"
 os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--high-dpi-support=1")
 
-# Ensure project root is in sys.path when running file directly
-project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+# Ensure project root (or PyInstaller _MEIPASS) is in sys.path
+project_root = getattr(sys, "_MEIPASS", os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
@@ -92,7 +92,9 @@ class SHACMainWindow(QMainWindow):
             sys.exit(1)
 
         # Load compiled React + QWebEngineView Desktop UI when available
-        web_index = os.path.join(os.path.dirname(__file__), "web_dist", "index.html")
+        web_index = os.path.join(project_root, "gui_pyqt", "web_dist", "index.html")
+        if not os.path.exists(web_index):
+            web_index = os.path.join(os.path.dirname(__file__), "web_dist", "index.html")
         if self._try_init_web_shell(web_index):
             return
 
@@ -516,4 +518,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()
     main()

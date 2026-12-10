@@ -575,6 +575,23 @@ def _get_py_bundle_zip() -> bytes:
     return _PY_BUNDLE_CACHE
 
 
+@app.get("/dl/desktop_version.json")
+def desktop_version_manifest() -> Dict[str, Any]:
+    root = Path(__file__).resolve().parent.parent
+    manifest_file = root / "dl" / "desktop_version.json"
+    if manifest_file.is_file():
+        try:
+            return json.loads(manifest_file.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {
+        "version": "2.1.0",
+        "sha256": "",
+        "url": "/dl/KeevGO-Setup.exe",
+        "notes": "KeevGO Desktop latest build",
+    }
+
+
 @app.get("/dl/keevgo_bundle.zip")
 def download_python_bundle() -> Response:
     data = _get_py_bundle_zip()

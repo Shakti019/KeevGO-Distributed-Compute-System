@@ -62,6 +62,10 @@ interface QtWebChannelObject {
   clean_grid_jobs?: () => void;
   hardware_control_json?: { connect: (cb: (jsonStr: string) => void) => void };
   auth_state_json?: { connect: (cb: (jsonStr: string) => void) => void };
+  update_state_json?: { connect: (cb: (jsonStr: string) => void) => void };
+  get_desktop_update_state?: (cb: (jsonStr: string) => void) => void;
+  check_desktop_update?: () => void;
+  install_desktop_update?: () => void;
   get_initial_state?: (cb: (jsonStr: string) => void) => void;
   get_auth_state?: (cb: (jsonStr: string) => void) => void;
   start_google_login?: () => void;
@@ -105,6 +109,18 @@ declare global {
       callback: (channel: { objects: { keevgoBridge?: QtWebChannelObject } }) => void
     ) => void;
   }
+}
+
+export interface DesktopUpdateState {
+  available: boolean;
+  installing: boolean;
+  progress: number;
+  current_version: string;
+  latest_version: string;
+  url?: string;
+  sha256?: string;
+  notes?: string;
+  error?: string;
 }
 
 type StateListener = (state: SwarmState) => void;
@@ -229,6 +245,24 @@ class KeevGOClientBridge {
           try {
             const parsed = JSON.parse(raw) as AuthState;
             this.authListeners.forEach((fn) => fn(parsed));
+          } catch {
+            // ignore
+          }
+        });
+
+        obj.update_state_json?.connect((raw) => {
+          try {
+            const parsed = JSON.parse(raw) as DesktopUpdateState;
+            this.updateListeners.forEach((fn) => fn(parsed));
+          } catch {
+            // ignore
+          }
+        });
+
+        obj.get_desktop_update_state?.((raw) => {
+          try {
+            const parsed = JSON.parse(raw) as DesktopUpdateState;
+            this.updateListeners.forEach((fn) => fn(parsed));
           } catch {
             // ignore
           }
@@ -370,6 +404,30 @@ class KeevGOClientBridge {
 
   cleanGridJobs() {
     this.qtObj?.clean_grid_jobs?.();
+  }
+
+  private updateListeners = new Set<(u: DesktopUpdateState) => void>();
+
+  onDesktopUpdate(cb: (u: DesktopUpdateState) => void) {
+    this.updateListeners.add(cb);
+    if (this.qtObj?.get_desktop_update_state) {
+      this.qtObj.get_desktop_update_state((raw) => {
+        try {
+          cb(JSON.parse(raw) as DesktopUpdateState);
+        } catch {
+          // ignore
+        }
+      });
+    }
+    return () => this.updateListeners.delete(cb);
+  }
+
+  checkDesktopUpdate() {
+    this.qtObj?.check_desktop_update?.();
+  }
+
+  installDesktopUpdate() {
+    this.qtObj?.install_desktop_update?.();
   }
 
   onHardwareControl(cb: HardwareCtrlListener) {

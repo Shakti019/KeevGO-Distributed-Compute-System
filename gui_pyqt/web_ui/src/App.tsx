@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Layers, LayoutGrid, Lock, LogOut, Monitor, Moon, RefreshCw, ScrollText, ShieldCheck, Sparkles, Sun } from "lucide-react";
-import { keevgoBridge } from "./bridge";
+import { Download, Layers, LayoutGrid, Lock, LogOut, Monitor, Moon, RefreshCw, ScrollText, ShieldCheck, Sparkles, Sun } from "lucide-react";
+import { keevgoBridge, type DesktopUpdateState } from "./bridge";
 import { AgentStudioView } from "./components/AgentStudioView";
 import { AuthConsentView } from "./components/AuthConsentView";
 import { ComputeGridView } from "./components/ComputeGridView";
@@ -21,6 +21,7 @@ const NAV_ITEMS: { id: WorkspaceTab; label: string; icon: typeof LayoutGrid }[] 
 
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>("light");
+  const [desktopUpdate, setDesktopUpdate] = useState<DesktopUpdateState | null>(null);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("fleet");
   const [inspectedNode, setInspectedNode] = useState<ActiveNode | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -124,12 +125,20 @@ export function App() {
       });
     }, 2500);
 
+    const offUpdate = keevgoBridge.onDesktopUpdate((u) => {
+      setDesktopUpdate(u);
+      if (u.error) {
+        pushToast("error", `Update failed: ${u.error}`);
+      }
+    });
+
     return () => {
       clearTimeout(fallbackTimer);
       if (redirectTimer) clearTimeout(redirectTimer);
       offState();
       offLog();
       offAuth();
+      offUpdate();
     };
   }, []);
 
@@ -247,6 +256,21 @@ export function App() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
+          {desktopUpdate?.available && (
+            <button
+              type="button"
+              disabled={desktopUpdate.installing}
+              onClick={() => keevgoBridge.installDesktopUpdate()}
+              title={desktopUpdate.notes || `Update KeevGO to v${desktopUpdate.latest_version}`}
+              className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-emerald-600 px-3 py-1 text-xs font-semibold text-white shadow-sm transition-all hover:bg-emerald-500 disabled:opacity-75"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {desktopUpdate.installing
+                ? `Updating ${desktopUpdate.progress}%`
+                : `Update v${desktopUpdate.latest_version}`}
+            </button>
+          )}
+
           {authState?.authenticated && (
             <div
               className={`flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1 text-xs ${
