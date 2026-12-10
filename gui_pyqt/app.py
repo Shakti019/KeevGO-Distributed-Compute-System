@@ -376,42 +376,31 @@ class SHACMainWindow(QMainWindow):
 
     def _authenticate_master(self) -> bool:
         auth = self.bridge.admin_auth
-        if not auth.exists():
-            token = auth.create()
-            self.bridge.admin_token = token
-            self.bridge.admin_authenticated = True
-            QMessageBox.information(
-                self,
-                "SHAC Master Owner Token Created",
-                f"A new master owner token has been created:\n\n{token}\n\nSave this token securely."
-            )
-            return True
+        keevgo_dir = os.path.join(os.path.expanduser("~"), ".keevgo")
+        os.makedirs(keevgo_dir, exist_ok=True)
+        user_token_file = os.path.join(keevgo_dir, "master_token.txt")
 
-        # Check local token.txt if available
-        token_file = os.path.join(project_root, "token.txt")
-        if os.path.exists(token_file):
-            try:
-                with open(token_file, "r", encoding="utf-8") as f:
-                    cached_token = f.read().strip()
-                if cached_token and self.bridge.authenticate_admin(cached_token):
-                    return True
-            except Exception:
-                pass
+        if auth.exists():
+            for cand in (user_token_file, os.path.join(project_root, "token.txt")):
+                if os.path.exists(cand):
+                    try:
+                        with open(cand, "r", encoding="utf-8") as f:
+                            cached = f.read().strip()
+                        if cached and self.bridge.authenticate_admin(cached):
+                            return True
+                    except Exception:
+                        pass
 
-        token, ok = QInputDialog.getText(
-            self,
-            "SHAC Master Owner Authentication",
-            "Enter your SHAC master security token:",
-            QLineEdit.EchoMode.Password
-        )
-        if not ok or not token:
-            return False
-
-        if self.bridge.authenticate_admin(token):
-            return True
-        else:
-            QMessageBox.critical(self, "Access Denied", "Invalid SHAC master security token.")
-            return False
+        # Auto-generate / refresh local PC master token silently without prompting
+        token = auth.create()
+        try:
+            with open(user_token_file, "w", encoding="utf-8") as f:
+                f.write(token)
+        except Exception:
+            pass
+        self.bridge.admin_token = token
+        self.bridge.admin_authenticated = True
+        return True
 
     def _handle_create_channel(self, endpoint: str):
         bootstrap_cmd = self.bridge.create_channel(endpoint)
